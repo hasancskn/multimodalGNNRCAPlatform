@@ -55,6 +55,43 @@ def compute_anon_memory_slope(timestamps_sec: list[float], anon_mb_values: list[
     return float(slope)
 
 
+def compute_cusum_change_point(
+    baseline_values: list[float],
+    full_values: list[float],
+    drift_k: float = 0.5,
+) -> tuple[float, int | None]:
+    """
+    Two-sided Page-Hinkley / CUSUM change-point detector normalized by robust baseline scale.
+    Returns (max_cusum_score, first_change_point_index_or_None).
+    """
+    base = np.asarray([v for v in baseline_values if v is not None and not np.isnan(v)], dtype=np.float64)
+    if base.size < 3 or len(full_values) < 4:
+        return 0.0, None
+    med = float(np.median(base))
+    mad = float(np.median(np.abs(base - med)))
+    scale = 1.4826 * mad + EPS + 0.05 * abs(med)
+
+    s_pos = 0.0
+    s_neg = 0.0
+    max_s = 0.0
+    cp_idx: int | None = None
+    threshold_h = 5.0
+
+    for idx, val in enumerate(full_values):
+        if val is None or np.isnan(val):
+            continue
+        z_t = (float(val) - med) / scale
+        s_pos = max(0.0, s_pos + z_t - drift_k)
+        s_neg = max(0.0, s_neg - z_t - drift_k)
+        cur = max(s_pos, s_neg)
+        if cur > max_s:
+            max_s = cur
+        if cp_idx is None and cur >= threshold_h and idx >= max(2, len(baseline_values) - 2):
+            cp_idx = idx
+
+    return round(float(np.clip(max_s, 0.0, 100.0)), 3), cp_idx
+
+
 @dataclass
 class ServiceAnomalySummary:
     service_name: str
@@ -66,6 +103,8 @@ class ServiceAnomalySummary:
     is_anomalous: bool
     trigger_reasons: list[str]
     feature_vector: list[float]
+    cusum_score: float = 0.0
+    change_point_idx: int | None = None
 
 
 def analyze_service_window(
@@ -134,6 +173,19 @@ def analyze_service_window(
     if anon_slope >= 18.0:
         trigger_reasons.append(f"anon_memory_slope=+{anon_slope:.1f} MB/min")
 
+    # CUSUM change-point detection across primary golden signals
+    cusum_max = 0.0
+    best_cp_idx: int | None = None
+    for cp_field in ("p95_latency_ms", "error_rate_5xx", "db_pool_used", "anon_memory_mb"):
+        b_seq = [s.get(cp_field) for s in baseline_samples]
+        f_seq = [s.get(cp_field) for s in combined]
+        c_score, c_idx = compute_cusum_change_point(b_seq, f_seq)
+        if c_score > cusum_max:
+            cusum_max = c_score
+            best_cp_idx = c_idx
+    if cusum_max >= 6.0:
+        trigger_reasons.append(f"cusum={cusum_max:.1f}" + (f"@{best_cp_idx}" if best_cp_idx is not None else ""))
+
     if missing_ratio >= 0.45:
         trigger_reasons.append(f"metric_missing_ratio={missing_ratio:.2f}")
 
@@ -152,11 +204,12 @@ def analyze_service_window(
     # Strong boost when metrics go missing (service crash / pod OOMKilled / unresponsive)
     crash_boost = missing_ratio * 22.0 if missing_ratio >= 0.45 else 0.0
     leak_boost = min(max(anon_slope, 0.0) * 0.18, 12.0) if anon_slope >= 12.0 else 0.0
+    cusum_boost = min(max(cusum_max - 5.0, 0.0) * 0.12, 4.0) if cusum_max >= 6.0 else 0.0
 
-    composite_z = float(np.clip(0.60 * max_z + 0.40 * mean_top2_z + crash_boost + leak_boost, 0.0, 100.0))
-    is_anomalous = (max_z >= z_threshold) or (missing_ratio >= 0.45) or (anon_slope >= 20.0)
+    composite_z = float(np.clip(0.60 * max_z + 0.40 * mean_top2_z + crash_boost + leak_boost + cusum_boost, 0.0, 100.0))
+    is_anomalous = (max_z >= z_threshold) or (missing_ratio >= 0.45) or (anon_slope >= 20.0) or (cusum_max >= 8.0)
 
-    # Compact numeric telemetry vector (10 dims) for GNN node features
+    # Compact numeric telemetry vector (11 dims including normalized CUSUM) for GNN node features
     feature_vector = [
         float(np.tanh(metric_z.get("p95_latency_ms", 0.0) / 10.0)),
         float(np.tanh(metric_z.get("error_rate_5xx", 0.0) / 10.0)),
@@ -168,6 +221,7 @@ def analyze_service_window(
         float(np.tanh(anon_slope / 40.0)),
         float(np.tanh(max_z / 12.0)),
         float(np.tanh(composite_z / 15.0)),
+        float(np.tanh(cusum_max / 15.0)),
     ]
 
     return ServiceAnomalySummary(
@@ -180,4 +234,6 @@ def analyze_service_window(
         is_anomalous=is_anomalous,
         trigger_reasons=trigger_reasons,
         feature_vector=feature_vector,
+        cusum_score=cusum_max,
+        change_point_idx=best_cp_idx,
     )

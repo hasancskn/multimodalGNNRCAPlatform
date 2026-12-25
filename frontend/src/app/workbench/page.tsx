@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, ClipboardPaste, FileUp, Play, Trash2, Upload } from "lucide-react";
+import { ArrowUpRight, ClipboardPaste, Columns, FileSpreadsheet, FileUp, Play, Trash2, Upload } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { TopologyGraph } from "@/components/TopologyGraph";
 import { VlmReportPanel } from "@/components/VlmReportPanel";
@@ -51,6 +51,29 @@ interface WorkbenchResult {
   };
 }
 
+interface AbCompareSide {
+  mode: string;
+  top_suspect: string;
+  confidence: number;
+  fault_category: string;
+  node_features_dim: number;
+  token_savings_pct: number;
+  pipeline_latency_ms: number;
+  top_suspects: Array<{
+    rank: number;
+    service: string;
+    gat_probability: number;
+    gcn_probability: number;
+    robust_z_score: number;
+  }>;
+}
+
+interface AbCompareResult {
+  mode_a: AbCompareSide;
+  mode_b: AbCompareSide;
+  top1_agreement: boolean;
+}
+
 export default function WorkbenchPage() {
   const [scenarios, setScenarios] = useState<ScenarioMeta[]>([]);
   const [selectedScenario, setSelectedScenario] = useState<string>("");
@@ -58,14 +81,18 @@ export default function WorkbenchPage() {
   const [featureMode, setFeatureMode] = useState("T+LT");
   const [rawLogs, setRawLogs] = useState("");
   const [topologyText, setTopologyText] = useState("");
+  const [metricsJson, setMetricsJson] = useState<Record<string, Array<Record<string, unknown>>> | null>(null);
+  const [metricsFilename, setMetricsFilename] = useState<string | null>(null);
   const [imageUrls, setImageUrls] = useState<string[]>([]);
   const [saveAsIncident, setSaveAsIncident] = useState(true);
 
   const [drainPreview, setDrainPreview] = useState<DrainPreviewResp | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
+  const [comparingAb, setComparingAb] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [uploadingImg, setUploadingImg] = useState(false);
   const [result, setResult] = useState<WorkbenchResult | null>(null);
+  const [abResult, setAbResult] = useState<AbCompareResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -105,6 +132,51 @@ export default function WorkbenchPage() {
     const text = await file.text();
     setRawLogs(text);
     setSelectedScenario("");
+  };
+
+  const handleMetricsFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError(null);
+    try {
+      const text = await file.text();
+      if (file.name.toLowerCase().endsWith(".json")) {
+        const parsed = JSON.parse(text);
+        if (typeof parsed !== "object" || Array.isArray(parsed)) {
+          throw new Error("JSON metrik dosyası { 'servis-adi': [ { timestamp, p95_latency_ms, ... } ] } biçiminde olmalıdır.");
+        }
+        setMetricsJson(parsed);
+      } else {
+        // Parse CSV: service_name,timestamp,p95_latency_ms,error_rate_5xx,cpu_cores,anon_memory_mb,db_pool_used
+        const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+        if (lines.length < 2) throw new Error("CSV dosyası en az başlık ve 1 veri satırı içermelidir.");
+        const headers = lines[0].split(",").map((h) => h.trim());
+        const grouped: Record<string, Array<Record<string, unknown>>> = {};
+        for (let i = 1; i < lines.length; i++) {
+          const cols = lines[i].split(",").map((c) => c.trim());
+          const row: Record<string, unknown> = {};
+          let svc = "uploaded-service";
+          headers.forEach((h, idx) => {
+            const rawVal = cols[idx] ?? "";
+            if (h === "service_name" || h === "service") {
+              svc = rawVal || svc;
+            } else if (h === "timestamp") {
+              row[h] = rawVal;
+            } else {
+              const num = Number(rawVal);
+              row[h] = rawVal === "" || Number.isNaN(num) ? null : num;
+            }
+          });
+          if (!grouped[svc]) grouped[svc] = [];
+          grouped[svc].push(row);
+        }
+        setMetricsJson(grouped);
+      }
+      setMetricsFilename(file.name);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Metrik dosyası okunamadı.");
+    }
+    e.target.value = "";
   };
 
   const uploadImageFile = async (file: File) => {
@@ -175,6 +247,7 @@ export default function WorkbenchPage() {
           raw_logs: rawLogs,
           feature_mode: featureMode,
           topology_text: topologyText || null,
+          metrics_json: metricsJson,
           image_urls: imageUrls,
           save_as_incident: saveAsIncident,
         }),
@@ -184,6 +257,31 @@ export default function WorkbenchPage() {
       setError(e instanceof Error ? e.message : "Analiz çalıştırılamadı.");
     } finally {
       setAnalyzing(false);
+    }
+  };
+
+  const handleCompareAb = async () => {
+    setComparingAb(true);
+    setError(null);
+    try {
+      const res = await apiFetch<AbCompareResult>("/workbench/compare-ab?mode_a=T&mode_b=T%2BLT", {
+        method: "POST",
+        body: JSON.stringify({
+          title,
+          scenario_id: selectedScenario || null,
+          raw_logs: rawLogs,
+          feature_mode: featureMode,
+          topology_text: topologyText || null,
+          metrics_json: metricsJson,
+          image_urls: imageUrls,
+          save_as_incident: false,
+        }),
+      });
+      setAbResult(res);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "A/B ablasyon karşılaştırması çalıştırılamadı.");
+    } finally {
+      setComparingAb(false);
     }
   };
 
@@ -198,7 +296,7 @@ export default function WorkbenchPage() {
             Ham log dosyası/metni, pano ekran görüntüsü (yükle veya Ctrl+V yapıştır) ve servis topolojisi ile anında GNN + VLM KNA çalıştırın
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <select
             className="input-field !w-auto font-mono-num text-[12px]"
             value={featureMode}
@@ -209,14 +307,28 @@ export default function WorkbenchPage() {
             <option value="T+LT">Öznitelik: T+LT (Drain3 TF-IDF+SVD)</option>
             <option value="T+LE">Öznitelik: T+LE (Embedding)</option>
           </select>
+          <label className="btn-secondary cursor-pointer">
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>{metricsFilename ? `Metrik: ${metricsFilename}` : "Metrik CSV/JSON"}</span>
+            <input type="file" accept=".csv,.json" className="hidden" onChange={handleMetricsFileUpload} />
+          </label>
+          <button
+            type="button"
+            onClick={handleCompareAb}
+            disabled={comparingAb || (!rawLogs.trim() && !selectedScenario && !metricsJson)}
+            className="btn-secondary"
+          >
+            <Columns className="w-3.5 h-3.5" />
+            <span>{comparingAb ? "Kıyaslanıyor..." : "A/B Kıyasla (T vs T+LT)"}</span>
+          </button>
           <button
             type="button"
             onClick={handleRunAnalysis}
-            disabled={analyzing || (!rawLogs.trim() && !selectedScenario && imageUrls.length === 0)}
+            disabled={analyzing || (!rawLogs.trim() && !selectedScenario && imageUrls.length === 0 && !metricsJson)}
             className="btn-primary"
           >
             <Play className="w-3.5 h-3.5" />
-            <span>{analyzing ? "GNN + VLM Çalışıyor..." : "KNA Analizini Çalıştır"}</span>
+            <span>{analyzing ? "GATv2 + VLM Çalışıyor..." : "KNA Analizini Çalıştır"}</span>
           </button>
         </div>
       </div>
@@ -426,6 +538,69 @@ export default function WorkbenchPage() {
           </div>
         </div>
       </div>
+
+      {/* Side-by-Side A/B Ablation Comparison Result */}
+      {abResult && (
+        <div className="panel">
+          <div className="panel-header">
+            <div>
+              <h2 className="text-[13.5px] font-semibold text-ink">
+                Yan Yana A/B Öznitelik Ablasyon Karşılaştırması ({abResult.mode_a.mode} vs {abResult.mode_b.mode})
+              </h2>
+              <span className="text-[11px] text-muted">
+                Aynı olay üzerinde yalnızca telemetri (T) ile Drain3 TF-IDF+SVD (T+LT) katkısının doğrudan karşılaştırması
+              </span>
+            </div>
+            <span
+              className={`px-2 py-0.5 text-[11px] font-mono-num font-semibold rounded-sm border ${
+                abResult.top1_agreement
+                  ? "bg-green-700/10 text-healthy border-green-700/30"
+                  : "bg-amber-600/10 text-warning border-amber-600/30"
+              }`}
+            >
+              {abResult.top1_agreement ? "TOP-1 UZLAŞMA" : "TOP-1 FARKLI"}
+            </span>
+          </div>
+          <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+            {[abResult.mode_a, abResult.mode_b].map((side) => (
+              <div key={side.mode} className="border border-line rounded-sm p-3 bg-canvas/40 space-y-2">
+                <div className="flex items-center justify-between border-b border-line pb-1.5">
+                  <span className="font-mono-num font-bold text-[13px] text-primary">MOD: {side.mode}</span>
+                  <span className="font-mono-num text-[11px] text-muted">
+                    Dim: {side.node_features_dim} · {side.pipeline_latency_ms} ms · Token Tasarrufu: %{side.token_savings_pct}
+                  </span>
+                </div>
+                <div className="text-[12.5px]">
+                  Kök Neden: <strong className="font-mono-num text-critical">{side.top_suspect}</strong> · Güven:{" "}
+                  <strong className="font-mono-num">%{(side.confidence * 100).toFixed(1)}</strong>
+                </div>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Servis</th>
+                      <th className="text-right">GATv2</th>
+                      <th className="text-right">GCN</th>
+                      <th className="text-right">Z</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {side.top_suspects.map((s) => (
+                      <tr key={s.service}>
+                        <td className="font-mono-num">{s.rank}</td>
+                        <td className="font-mono-num font-semibold">{s.service}</td>
+                        <td className="font-mono-num text-right">%{(s.gat_probability * 100).toFixed(1)}</td>
+                        <td className="font-mono-num text-right">%{(s.gcn_probability * 100).toFixed(1)}</td>
+                        <td className="font-mono-num text-right">{s.robust_z_score.toFixed(1)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Inline Full GNN + VLM Result */}
       {result && (

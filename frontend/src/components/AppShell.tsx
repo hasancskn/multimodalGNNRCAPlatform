@@ -11,6 +11,7 @@ import {
   FlaskConical,
   LogIn,
   LogOut,
+  Menu,
   Moon,
   Network,
   Plug,
@@ -39,10 +40,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { theme, toggleTheme } = useTheme();
   const [user, setUser] = useState<{ email: string; full_name: string; role: string } | null>(null);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const { connected, latestIncident, dismissLatest } = useLiveEvents();
 
   useEffect(() => {
     setUser(getStoredUser());
+    setMobileNavOpen(false);
   }, [pathname]);
 
   if (pathname === "/login") {
@@ -55,10 +58,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     router.push("/login");
   };
 
+  const activeNavLabel =
+    NAV_ITEMS.find((i) => (i.href === "/" ? pathname === "/" : pathname === i.href || pathname.startsWith(`${i.href}/`)))
+      ?.label || "Nexus RCA";
+
   return (
     <div className="min-h-screen flex bg-canvas text-ink">
+      {/* Mobile Sidebar Backdrop */}
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-black/50 lg:hidden"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+
       {/* Left Enterprise Rail */}
-      <aside className="w-[228px] shrink-0 bg-surface border-r border-line flex flex-col justify-between sticky top-0 h-screen">
+      <aside
+        className={`w-[228px] shrink-0 bg-surface border-r border-line flex flex-col justify-between h-screen z-40 transition-transform lg:sticky lg:top-0 lg:translate-x-0 fixed top-0 left-0 ${
+          mobileNavOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
         <div>
           <div className="h-12 px-4 border-b border-line flex items-center justify-between">
             <Link href="/" className="flex items-center gap-2 no-underline text-ink">
@@ -67,9 +86,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
               <div className="leading-tight">
                 <div className="text-[13px] font-bold tracking-tight">NEXUS RCA</div>
-                <div className="text-[10px] font-mono-num text-muted">GNN + VLM ENGINE</div>
+                <div className="text-[10px] font-mono-num text-muted">GATv2 + VLM v1.3</div>
               </div>
             </Link>
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(false)}
+              className="lg:hidden btn-secondary !p-1"
+              title="Menüyü Kapat"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
 
           <nav className="p-2 space-y-0.5">
@@ -95,25 +122,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </nav>
         </div>
 
-        <div className="p-3 border-t border-line text-[11px] text-muted space-y-2">
+        <div className="p-3 border-t border-line text-[11px] text-muted space-y-1.5">
+          <div className="flex items-center justify-between font-mono-num">
+            <span>MOTOR</span>
+            <span className="text-ink font-semibold">GATv2 + Drain3</span>
+          </div>
           <div className="flex items-center justify-between font-mono-num">
             <span>HAT DURUMU</span>
             <span className="text-healthy font-semibold">AKTİF</span>
           </div>
           <div className="flex items-center justify-between font-mono-num">
-            <span>PENCERE / MOD</span>
-            <span>15s / T+LT</span>
+            <span>SÜRÜM</span>
+            <span>v1.3.0</span>
           </div>
         </div>
       </aside>
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-12 bg-surface border-b border-line px-5 flex items-center justify-between sticky top-0 z-20">
-          <div className="flex items-center gap-3 text-[12px] text-muted font-mono-num">
-            <span>KURUMSAL GÖZLEMLENEBİLİRLİK KNA KONSOLU</span>
-            <span className="text-line">|</span>
-            <span className={`inline-flex items-center gap-1.5 font-semibold ${connected ? "text-healthy" : "text-warning"}`}>
+        <header className="h-12 bg-surface border-b border-line px-4 lg:px-5 flex items-center justify-between sticky top-0 z-20 gap-2">
+          <div className="flex items-center gap-2.5 text-[12px] text-muted font-mono-num min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              className="lg:hidden btn-secondary !p-1.5 shrink-0"
+              title="Menüyü Aç"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+            <span className="font-sans font-semibold text-ink truncate">{activeNavLabel}</span>
+            <span className="text-line hidden sm:inline">|</span>
+            <span className={`hidden sm:inline-flex items-center gap-1.5 font-semibold shrink-0 ${connected ? "text-healthy" : "text-warning"}`}>
               <Radio className="w-3.5 h-3.5" />
               <span>{connected ? "CANLI SSE: BAĞLI" : "SSE: YENİDEN BAĞLANIYOR"}</span>
             </span>

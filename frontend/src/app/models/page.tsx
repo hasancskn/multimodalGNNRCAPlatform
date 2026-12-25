@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import * as echarts from "echarts";
-import { Cpu, Play, Save, Wifi } from "lucide-react";
+import { BarChart3, Cpu, Download, History, Play, RotateCcw, Save, Wifi } from "lucide-react";
 import { apiFetch, formatRelativeTime } from "@/lib/api";
 import { ModelConfigResponse } from "@/lib/types";
 import { useTheme } from "@/lib/theme";
@@ -22,6 +22,17 @@ interface TrainingRunRow {
   notes: string;
 }
 
+interface CheckpointRow {
+  filename: string;
+  version_name: string;
+  created_at: string;
+  feature_mode: string;
+  architecture: string;
+  samples_used: number;
+  cv_top1: number;
+  is_active: boolean;
+}
+
 export default function ModelsPage() {
   const { theme } = useTheme();
   const isDark = theme === "dark";
@@ -29,18 +40,22 @@ export default function ModelsPage() {
 
   const [cfg, setCfg] = useState<ModelConfigResponse | null>(null);
   const [runs, setRuns] = useState<TrainingRunRow[]>([]);
+  const [checkpoints, setCheckpoints] = useState<CheckpointRow[]>([]);
   const [vlmApiKeyInput, setVlmApiKeyInput] = useState("");
   const [saving, setSaving] = useState(false);
   const [training, setTraining] = useState(false);
+  const [benchmarking, setBenchmarking] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   const load = async () => {
-    const [c, r] = await Promise.all([
+    const [c, r, ck] = await Promise.all([
       apiFetch<ModelConfigResponse>("/models/config"),
       apiFetch<TrainingRunRow[]>("/models/training-runs"),
+      apiFetch<{ checkpoints: CheckpointRow[] }>("/models/checkpoints"),
     ]);
     setCfg(c);
     setRuns(r);
+    setCheckpoints(ck.checkpoints || []);
   };
 
   useEffect(() => {
@@ -54,7 +69,13 @@ export default function ModelsPage() {
     chart.setOption({
       animation: false,
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
+      tooltip: {
+        trigger: "axis",
+        axisPointer: { type: "shadow" },
+        backgroundColor: isDark ? "#161B22" : "#FFFFFF",
+        borderColor: isDark ? "#262C36" : "#DDE1E6",
+        textStyle: { color: isDark ? "#E6EDF3" : "#111827", fontSize: 11, fontFamily: "'JetBrains Mono', monospace" },
+      },
       legend: {
         top: 0,
         textStyle: { color: isDark ? "#8B949E" : "#4B5563", fontSize: 11 },
@@ -138,7 +159,9 @@ export default function ModelsPage() {
       });
       setCfg(updated);
       setVlmApiKeyInput("");
-      setMessage("Model ve VLM sağlayıcı yapılandırması kaydedildi.");
+      setMessage("Model ve VLM sağlayıcı yapılandırması Fernet şifrelemesiyle kaydedildi.");
+    } catch (err: unknown) {
+      setMessage(err instanceof Error ? err.message : "Ayarlar kaydedilemedi.");
     } finally {
       setSaving(false);
     }
@@ -148,18 +171,50 @@ export default function ModelsPage() {
     setTraining(true);
     setMessage(null);
     try {
-      const res = await apiFetch<{ status: string; samples_used: number; final_loss: number; top1_accuracy: number; notes: string }>(
-        "/models/train?epochs=45",
-        { method: "POST" }
-      );
+      const res = await apiFetch<{
+        status: string;
+        samples_used: number;
+        final_loss: number;
+        top1_accuracy: number;
+        cv_top1_accuracy?: number;
+        checkpoint_name?: string;
+        notes: string;
+      }>("/models/train?epochs=45", { method: "POST" });
       setMessage(
-        `Eğitim (${res.status}): ${res.samples_used} onaylı olay · Kayıp=${res.final_loss} · Top-1=%${(
-          res.top1_accuracy * 100
-        ).toFixed(1)} — ${res.notes}`
+        `GATv2 + GCN Eğitimi (${res.status}): ${res.samples_used} olay · Kayıp=${res.final_loss} · LOOCV Top-1=%${(
+          (res.cv_top1_accuracy ?? res.top1_accuracy) * 100
+        ).toFixed(1)} · Checkpoint: ${res.checkpoint_name || "-"}`
       );
       await load();
+    } catch (err: unknown) {
+      setMessage(err instanceof Error ? err.message : "Eğitim başlatılamadı.");
     } finally {
       setTraining(false);
+    }
+  };
+
+  const handleRunBenchmark = async () => {
+    setBenchmarking(true);
+    setMessage(null);
+    try {
+      const res = await apiFetch<{ cases_evaluated: number }>("/models/benchmark/run", { method: "POST" });
+      setMessage(`Canlı ablasyon benchmarkı tamamlandı (${res.cases_evaluated} vaka üzerinde GATv2, GCN, Z-Skoru, PageRank değerlendirildi).`);
+      await load();
+    } catch (err: unknown) {
+      setMessage(err instanceof Error ? err.message : "Benchmark çalıştırılamadı.");
+    } finally {
+      setBenchmarking(false);
+    }
+  };
+
+  const handleActivateCheckpoint = async (filename: string) => {
+    setMessage(null);
+    try {
+      await apiFetch(`/models/checkpoints/${encodeURIComponent(filename)}/activate`, { method: "POST" });
+      setMessage(`Checkpoint geri yüklendi ve aktif edildi: ${filename}`);
+      await load();
+    } catch (err: unknown) {
+      setMessage(err instanceof Error ? err.message : "Rollback başarısız.");
     }
   };
 
@@ -173,19 +228,27 @@ export default function ModelsPage() {
     return <div className="panel p-6 text-muted">Model yapılandırması yükleniyor...</div>;
   }
 
+  const benchmarkRows = cfg.metrics?.benchmark || [];
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-[18px] font-bold tracking-tight text-ink">Model &amp; Benchmark Merkezi</h1>
           <p className="text-[12px] text-muted m-0">
-            GNN (GAT/GCN) öznitelik düzenleri, Human-in-the-Loop yeniden eğitimi, VLM (Qwen2-VL / Phi-3.5-Vision + QLoRA) yapılandırması
+            Kenar öznitelikli GATv2 + GCN, LOOCV yeniden eğitimi, checkpoint rollback, canlı ablasyon ve LaTeX/CSV dışa aktarım
           </p>
         </div>
-        <button type="button" onClick={handleTrain} disabled={training} className="btn-primary">
-          <Play className="w-3.5 h-3.5" />
-          <span>{training ? "GAT + GCN Eğitiliyor..." : "Onaylı Olaylarla GAT Yeniden Eğit"}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={handleRunBenchmark} disabled={benchmarking} className="btn-secondary">
+            <BarChart3 className="w-3.5 h-3.5" />
+            <span>{benchmarking ? "Ablasyon Çalışıyor..." : "Canlı Ablasyon Çalıştır"}</span>
+          </button>
+          <button type="button" onClick={handleTrain} disabled={training} className="btn-primary">
+            <Play className="w-3.5 h-3.5" />
+            <span>{training ? "GATv2 + GCN Eğitiliyor..." : "Onaylı Olaylarla GATv2 Yeniden Eğit"}</span>
+          </button>
+        </div>
       </div>
 
       {message && (
@@ -196,15 +259,14 @@ export default function ModelsPage() {
 
       {/* Config Form Grid */}
       <form onSubmit={handleSave} className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-        {/* Stage 0 & 1: GNN / Drain3 Settings */}
         <div className="xl:col-span-6 panel p-4 space-y-3">
           <div className="flex items-center justify-between border-b border-line pb-2">
             <div className="flex items-center gap-2">
               <Cpu className="w-4 h-4 text-primary" />
-              <h2 className="text-[13px] font-semibold text-ink">Aşama 0 &amp; 1 — Anomali Tespiti ve GNN Ayarları</h2>
+              <h2 className="text-[13px] font-semibold text-ink">Aşama 0 &amp; 1 — CUSUM + Edge-Featured GATv2 Ayarları</h2>
             </div>
             <span className="font-mono-num text-[11px] text-muted">
-              Checkpoint: {cfg.trained_checkpoint_active ? "EĞİTİLMİŞ (.pt)" : "SOĞUK BAŞLANGIÇ"}
+              Aktif: {cfg.active_checkpoint_name || (cfg.trained_checkpoint_active ? "EĞİTİLMİŞ" : "cold_start")}
             </span>
           </div>
 
@@ -223,7 +285,7 @@ export default function ModelsPage() {
               </select>
             </div>
             <div>
-              <label className="text-[11px] font-semibold text-muted block mb-1">GAT Dikkat Başlığı (Heads)</label>
+              <label className="text-[11px] font-semibold text-muted block mb-1">GATv2 Dikkat Başlığı (Heads)</label>
               <input
                 type="number"
                 min={1}
@@ -264,7 +326,7 @@ export default function ModelsPage() {
               />
             </div>
             <div>
-              <label className="text-[11px] font-semibold text-muted block mb-1">GAT Gizli Boyut</label>
+              <label className="text-[11px] font-semibold text-muted block mb-1">GATv2 Gizli Boyut</label>
               <input
                 type="number"
                 min={8}
@@ -277,10 +339,9 @@ export default function ModelsPage() {
           </div>
         </div>
 
-        {/* Stage 2: VLM Provider Settings */}
         <div className="xl:col-span-6 panel p-4 space-y-3">
           <div className="flex items-center justify-between border-b border-line pb-2">
-            <h2 className="text-[13px] font-semibold text-ink">Aşama 2 — Pluggable VLM Sağlayıcı (OpenAI-Uyumlu)</h2>
+            <h2 className="text-[13px] font-semibold text-ink">Aşama 2 — Pluggable VLM Sağlayıcı (PII Redaksiyonlu)</h2>
             <label className="inline-flex items-center gap-1.5 text-[12px] font-medium cursor-pointer">
               <input
                 type="checkbox"
@@ -323,7 +384,7 @@ export default function ModelsPage() {
             </div>
             <div className="col-span-2">
               <label className="text-[11px] font-semibold text-muted block mb-1">
-                API Anahtarı {cfg.vlm_api_key_set ? "(kayıtlı — değiştirmek için yeni değer girin)" : ""}
+                API Anahtarı {cfg.vlm_api_key_set ? "(Fernet şifreli kayıtlı — değiştirmek için yeni değer girin)" : ""}
               </label>
               <input
                 type="password"
@@ -348,58 +409,160 @@ export default function ModelsPage() {
         </div>
       </form>
 
-      {/* Academic Benchmark Chart */}
-      <div className="panel p-4">
-        <div className="flex items-center justify-between mb-2">
+      {/* Academic Benchmark Chart + Publication Export */}
+      <div className="panel">
+        <div className="panel-header flex-wrap">
           <div>
             <h2 className="text-[13.5px] font-semibold text-ink">
-              Akademik Benchmark Karşılaştırması (Top-1, Top-3, MRR ve VLM Token Tasarrufu)
+              Akademik Benchmark &amp; Canlı Ablasyon Karşılaştırması
             </h2>
-            <span className="text-[11px] text-muted">
-              GAT (T+LT) iki aşamalı yaklaşımının klasik istatistiksel ve graf tabanlı taban çizgilerle karşılaştırması
+            <span className="text-[11px] text-muted font-mono-num">
+              {cfg.metrics?.cases_evaluated
+                ? `Son canlı koşum: ${cfg.metrics.cases_evaluated} vaka · ${formatRelativeTime(cfg.metrics.last_benchmark_at)}`
+                : "Canlı değerlendirme için yukarıdaki 'Canlı Ablasyon Çalıştır' düğmesini kullanın"}
             </span>
           </div>
+          <div className="flex items-center gap-2">
+            <a
+              href="/api/v1/models/benchmark/export?fmt=latex"
+              download="nexus-rca-ablation-benchmark.tex"
+              className="btn-secondary !py-1 !px-2.5 text-[11.5px]"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>LaTeX (.tex)</span>
+            </a>
+            <a
+              href="/api/v1/models/benchmark/export?fmt=csv"
+              download="nexus-rca-ablation-benchmark.csv"
+              className="btn-secondary !py-1 !px-2.5 text-[11.5px]"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>CSV İndir</span>
+            </a>
+          </div>
         </div>
-        <div ref={chartRef} className="w-full h-[290px]" />
+
+        <div className="p-4 space-y-4">
+          <div ref={chartRef} className="w-full h-[270px]" />
+
+          <div className="overflow-x-auto border border-line rounded-sm">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Yöntem</th>
+                  <th className="text-right">Top-1 (%)</th>
+                  <th className="text-right">Top-3 (%)</th>
+                  <th className="text-right">MRR</th>
+                  <th className="text-right">Token Tasarrufu (%)</th>
+                  <th className="text-right">Ort. Çıkarım (ms)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {benchmarkRows.map((b, i) => (
+                  <tr key={`${b.method}-${i}`}>
+                    <td className="font-mono-num font-semibold">{b.method}</td>
+                    <td className="font-mono-num text-right text-primary font-semibold">%{(b.top1 * 100).toFixed(1)}</td>
+                    <td className="font-mono-num text-right text-healthy">%{(b.top3 * 100).toFixed(1)}</td>
+                    <td className="font-mono-num text-right">{b.mrr.toFixed(3)}</td>
+                    <td className="font-mono-num text-right">%{b.token_savings_pct}</td>
+                    <td className="font-mono-num text-right text-muted">{b.avg_latency_ms ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </div>
 
-      {/* Training Runs History */}
-      <div className="panel overflow-x-auto">
-        <div className="panel-header">
-          <span className="text-[13px] font-semibold">Human-in-the-Loop GAT + GCN Eğitim Geçmişi</span>
-        </div>
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>Run ID</th>
-              <th>Başlangıç</th>
-              <th>Mod</th>
-              <th className="text-right">Örnek</th>
-              <th className="text-right">Epoch</th>
-              <th className="text-right">Son Kayıp</th>
-              <th className="text-right">Top-1</th>
-              <th className="text-right">Top-3</th>
-              <th className="text-right">MRR</th>
-              <th>Notlar</th>
-            </tr>
-          </thead>
-          <tbody>
-            {runs.map((r) => (
-              <tr key={r.id}>
-                <td className="font-mono-num font-semibold">#{r.id}</td>
-                <td className="font-mono-num text-[11px] text-muted">{formatRelativeTime(r.started_at)}</td>
-                <td className="font-mono-num">{r.feature_mode}</td>
-                <td className="font-mono-num text-right">{r.samples_used}</td>
-                <td className="font-mono-num text-right">{r.epochs}</td>
-                <td className="font-mono-num text-right">{r.final_loss.toFixed(4)}</td>
-                <td className="font-mono-num text-right font-semibold text-primary">%{(r.top1_accuracy * 100).toFixed(1)}</td>
-                <td className="font-mono-num text-right text-healthy">%{(r.top3_accuracy * 100).toFixed(1)}</td>
-                <td className="font-mono-num text-right">{r.mrr.toFixed(3)}</td>
-                <td className="text-[11.5px] text-muted">{r.notes}</td>
+      {/* Checkpoint Versioning & Training History Split */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        <div className="xl:col-span-5 panel overflow-x-auto">
+          <div className="panel-header">
+            <div className="flex items-center gap-2">
+              <History className="w-4 h-4 text-primary" />
+              <span className="text-[13px] font-semibold">Model Checkpoint Sürümleri (Rollback)</span>
+            </div>
+          </div>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Checkpoint</th>
+                <th>Mod</th>
+                <th className="text-right">LOOCV Top-1</th>
+                <th className="text-right">İşlem</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {checkpoints.map((ck) => (
+                <tr key={ck.filename}>
+                  <td>
+                    <div className="font-mono-num text-[11.5px] font-semibold">{ck.filename}</div>
+                    <div className="text-[10.5px] text-muted">{ck.architecture} · {ck.samples_used} olay</div>
+                  </td>
+                  <td className="font-mono-num text-[11px]">{ck.feature_mode}</td>
+                  <td className="font-mono-num text-right font-semibold text-primary">%{(ck.cv_top1 * 100).toFixed(1)}</td>
+                  <td className="text-right">
+                    {ck.is_active ? (
+                      <span className="px-1.5 py-0.5 text-[10px] font-mono-num font-semibold bg-green-700/10 text-healthy border border-green-700/30 rounded-sm">
+                        AKTİF
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleActivateCheckpoint(ck.filename)}
+                        className="btn-secondary !py-1 !px-2 text-[11px]"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Geri Yükle</span>
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {checkpoints.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="text-center py-6 text-muted text-[12px]">
+                    Henüz sürüm checkpoint'i yok; ilk eğitimde otomatik oluşturulur.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="xl:col-span-7 panel overflow-x-auto">
+          <div className="panel-header">
+            <span className="text-[13px] font-semibold">Human-in-the-Loop GATv2 + GCN Eğitim Geçmişi</span>
+          </div>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Run</th>
+                <th>Başlangıç</th>
+                <th>Mod</th>
+                <th className="text-right">Örnek</th>
+                <th className="text-right">Kayıp</th>
+                <th className="text-right">Top-1</th>
+                <th className="text-right">MRR</th>
+                <th>Notlar</th>
+              </tr>
+            </thead>
+            <tbody>
+              {runs.map((r) => (
+                <tr key={r.id}>
+                  <td className="font-mono-num font-semibold">#{r.id}</td>
+                  <td className="font-mono-num text-[11px] text-muted whitespace-nowrap">{formatRelativeTime(r.started_at)}</td>
+                  <td className="font-mono-num">{r.feature_mode}</td>
+                  <td className="font-mono-num text-right">{r.samples_used}</td>
+                  <td className="font-mono-num text-right">{r.final_loss.toFixed(4)}</td>
+                  <td className="font-mono-num text-right font-semibold text-primary">%{(r.top1_accuracy * 100).toFixed(1)}</td>
+                  <td className="font-mono-num text-right">{r.mrr.toFixed(3)}</td>
+                  <td className="text-[11px] text-muted max-w-[240px] truncate" title={r.notes}>{r.notes}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

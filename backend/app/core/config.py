@@ -6,7 +6,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     app_name: str = "Nexus RCA Platform"
-    app_version: str = "1.2.0"
+    app_version: str = "1.3.0"
     database_url: str = "postgresql+asyncpg://nexus:nexus_rca_secure_pw@postgres:5432/nexus_rca"
     redis_url: str = "redis://redis:6379/0"
     retention_days: int = 30

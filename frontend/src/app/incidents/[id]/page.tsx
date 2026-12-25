@@ -200,6 +200,42 @@ export default function IncidentWarRoomPage() {
             {feedback}
           </div>
         )}
+
+        {/* Top-3 Diagnostic Signal Strip (GATv2, Z-Score, CUSUM Change-Point, Missing Ratio, Anon Slope) */}
+        {(incident.gnn_results?.top_suspects || []).length > 0 && (
+          <div className="mt-3 pt-3 border-t border-line grid grid-cols-1 md:grid-cols-3 gap-2.5">
+            {incident.gnn_results.top_suspects.slice(0, 3).map((s) => (
+              <button
+                key={s.service}
+                type="button"
+                onClick={() => setSelectedService(s.service)}
+                className={`text-left p-2.5 rounded-sm border transition-colors ${
+                  focusSvc === s.service
+                    ? "border-primary bg-primary/5"
+                    : "border-line bg-canvas hover:bg-subtle"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono-num text-[12px] font-bold text-ink">
+                    #{s.rank} {s.service}
+                  </span>
+                  <span className={`font-mono-num text-[11px] font-semibold ${s.rank === 1 ? "text-critical" : "text-primary"}`}>
+                    GATv2 %{(s.gat_probability * 100).toFixed(1)}
+                  </span>
+                </div>
+                <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[10.5px] font-mono-num text-muted">
+                  <span>Z={s.robust_z_score.toFixed(1)}</span>
+                  <span>
+                    CUSUM={(s.cusum_score ?? 0).toFixed(1)}
+                    {s.change_point_idx !== null && s.change_point_idx !== undefined ? `@${s.change_point_idx}` : ""}
+                  </span>
+                  <span>Miss=%{Math.round(s.metric_missing_ratio * 100)}</span>
+                  <span>Anon={s.anon_memory_slope >= 0 ? "+" : ""}{s.anon_memory_slope.toFixed(1)} MB/dk</span>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Split-Pane Top: Interactive Topology Graph + Comparative GNN Ranking & Drain3 Diff */}

@@ -361,3 +361,44 @@ async def analyze_workbench(payload: WorkbenchAnalyzeRequest, db: AsyncSession =
         "code": code,
         **result,
     }
+
+
+@router.post("/compare-ab")
+async def compare_ab_ablation(
+    payload: WorkbenchAnalyzeRequest,
+    mode_a: str = "T",
+    mode_b: str = "T+LT",
+    db: AsyncSession = Depends(get_db),
+):
+    """Side-by-side A/B ablation comparison (default: T vs T+LT) on the same Workbench input."""
+    import time
+
+    req_a = payload.model_copy(update={"feature_mode": mode_a, "save_as_incident": False})
+    req_b = payload.model_copy(update={"feature_mode": mode_b, "save_as_incident": False})
+
+    t0 = time.perf_counter()
+    res_a = await analyze_workbench(req_a, db=db)
+    lat_a = round((time.perf_counter() - t0) * 1000.0, 2)
+
+    t1 = time.perf_counter()
+    res_b = await analyze_workbench(req_b, db=db)
+    lat_b = round((time.perf_counter() - t1) * 1000.0, 2)
+
+    def summarize(res: dict, mode: str, latency_ms: float) -> dict:
+        suspects = res.get("gnn_results", {}).get("top_suspects", [])
+        return {
+            "mode": mode,
+            "top_suspect": res.get("top_suspect_service"),
+            "confidence": res.get("vlm_report", {}).get("confidence", 0.0),
+            "fault_category": res.get("vlm_report", {}).get("fault_category", ""),
+            "node_features_dim": res.get("gnn_results", {}).get("node_features_dim", 0),
+            "token_savings_pct": res.get("vlm_report", {}).get("estimated_token_savings_pct", 0.0),
+            "pipeline_latency_ms": latency_ms,
+            "top_suspects": suspects,
+        }
+
+    return {
+        "mode_a": summarize(res_a, mode_a, lat_a),
+        "mode_b": summarize(res_b, mode_b, lat_b),
+        "top1_agreement": res_a.get("top_suspect_service") == res_b.get("top_suspect_service"),
+    }

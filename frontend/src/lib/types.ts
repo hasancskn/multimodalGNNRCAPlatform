@@ -33,6 +33,8 @@ export interface SuspectItem {
   pagerank_score: number;
   metric_missing_ratio: number;
   anon_memory_slope: number;
+  cusum_score?: number;
+  change_point_idx?: number | null;
   trigger_reasons: string[];
 }
 
@@ -106,9 +108,11 @@ export interface IncidentDetail extends IncidentSummary {
   window_end: string;
   gnn_results: {
     feature_mode: string;
+    architecture?: string;
     node_features_dim: number;
     trained_checkpoint_used: boolean;
-    methods: Record<string, Array<{ rank: number; service: string; score: number; composite_z: number; metric_missing_ratio: number }>>;
+    active_checkpoint?: string;
+    methods: Record<string, Array<{ rank: number; service: string; score: number; composite_z: number; metric_missing_ratio: number; cusum_score?: number }>>;
     top_suspects: SuspectItem[];
     attention_edges: TopologyEdgeItem[];
     node_probabilities: Record<string, number>;
@@ -178,14 +182,20 @@ export interface ModelConfigResponse {
   last_trained_at: string | null;
   training_samples_count: number;
   trained_checkpoint_active: boolean;
+  active_checkpoint_name?: string;
   metrics: {
+    last_benchmark_at?: string;
+    cases_evaluated?: number;
     benchmark?: Array<{
       method: string;
+      feature_mode?: string;
       top1: number;
       top3: number;
       mrr: number;
       mttr_min: number;
       token_savings_pct: number;
+      avg_latency_ms?: number;
+      cases_evaluated?: number;
     }>;
   };
   updated_at: string;

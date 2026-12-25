@@ -137,6 +137,42 @@ body {
   background-color: var(--bg-subtle);
 }
 
+/* React Flow controls dark/light consistency */
+.react-flow__controls {
+  border: 1px solid var(--border-line) !important;
+  border-radius: 4px !important;
+  box-shadow: none !important;
+  overflow: hidden;
+}
+.react-flow__controls-button {
+  background-color: var(--bg-surface) !important;
+  color: var(--text-primary) !important;
+  border-bottom: 1px solid var(--border-line) !important;
+  fill: var(--text-primary) !important;
+}
+.react-flow__controls-button:hover {
+  background-color: var(--bg-subtle) !important;
+}
+.react-flow__controls-button svg {
+  fill: currentColor !important;
+}
+
+/* Subtle industrial scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: var(--bg-canvas);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-line);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-secondary);
+}
+
 /* Print / PDF Export clean formatting */
 @media print {
   aside, header, .no-print {
