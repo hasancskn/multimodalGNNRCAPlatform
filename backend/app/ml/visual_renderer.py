@@ -11,6 +11,7 @@ import numpy as np
 from PIL import Image
 
 from app.core.config import get_settings
+from app.core.crypto import decrypt_secret, validate_outbound_url
 
 matplotlib.use("Agg")
 
@@ -40,6 +41,10 @@ class VisualAcquisitionService:
         timeout_sec: float = 15.0,
     ) -> str | None:
         """Channel 1: Fetch rendered PNG snapshot from connected Grafana Image Renderer."""
+        ok_url, _ = validate_outbound_url(grafana_url)
+        if not ok_url:
+            return None
+        settings = get_settings()
         base = grafana_url.rstrip("/")
         if panel_id is not None:
             endpoint = f"{base}/render/d-solo/{dashboard_uid}/nexus-rca"
@@ -58,9 +63,10 @@ class VisualAcquisitionService:
             params["from"] = from_ms
             params["to"] = to_ms
 
-        headers = {"Authorization": f"Bearer {api_token}"} if api_token else {}
+        plain_token = decrypt_secret(api_token)
+        headers = {"Authorization": f"Bearer {plain_token}"} if plain_token else {}
         try:
-            async with httpx.AsyncClient(timeout=timeout_sec, verify=False) as client:
+            async with httpx.AsyncClient(timeout=timeout_sec, verify=settings.outbound_tls_verify) as client:
                 resp = await client.get(endpoint, params=params, headers=headers)
                 if resp.status_code == 200 and resp.headers.get("content-type", "").startswith("image/"):
                     filename = f"grafana_{service_name}_{uuid.uuid4().hex[:10]}.png"

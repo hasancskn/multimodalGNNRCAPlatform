@@ -4,15 +4,19 @@ from typing import Any
 
 import httpx
 
+from app.core.config import get_settings
+from app.core.crypto import decrypt_credentials_dict, validate_outbound_url
+
 
 def _build_headers(auth_type: str, creds: dict[str, Any]) -> dict[str, str]:
+    plain = decrypt_credentials_dict(creds)
     headers: dict[str, str] = {"Accept": "application/json"}
-    if auth_type == "bearer" and creds.get("token"):
-        headers["Authorization"] = f"Bearer {creds['token']}"
-    elif auth_type == "api_key" and creds.get("api_key"):
-        headers["Authorization"] = f"ApiKey {creds['api_key']}"
-    elif auth_type == "basic" and creds.get("username"):
-        raw = f"{creds.get('username', '')}:{creds.get('password', '')}".encode("utf-8")
+    if auth_type == "bearer" and plain.get("token"):
+        headers["Authorization"] = f"Bearer {plain['token']}"
+    elif auth_type == "api_key" and plain.get("api_key"):
+        headers["Authorization"] = f"ApiKey {plain['api_key']}"
+    elif auth_type == "basic" and plain.get("username"):
+        raw = f"{plain.get('username', '')}:{plain.get('password', '')}".encode("utf-8")
         headers["Authorization"] = f"Basic {base64.b64encode(raw).decode('ascii')}"
     return headers
 
@@ -23,6 +27,10 @@ async def test_connector(
     auth_type: str,
     creds: dict[str, Any],
 ) -> tuple[bool, str]:
+    ok_url, reason = validate_outbound_url(base_url)
+    if not ok_url:
+        return False, reason
+    settings = get_settings()
     base = base_url.rstrip("/")
     headers = _build_headers(auth_type, creds)
     endpoints = {
@@ -34,7 +42,7 @@ async def test_connector(
     }
     url = endpoints.get(connector_type, base)
     try:
-        async with httpx.AsyncClient(timeout=8.0, verify=False) as client:
+        async with httpx.AsyncClient(timeout=8.0, verify=settings.outbound_tls_verify) as client:
             resp = await client.get(url, headers=headers)
             if 200 <= resp.status_code < 300:
                 return True, f"Bağlantı başarılı (HTTP {resp.status_code}) — {url}"
@@ -51,12 +59,16 @@ async def pull_from_connector(
     query_config: dict[str, Any],
 ) -> dict[str, Any]:
     """Pull metrics, logs, or trace dependency edges from an external monitoring system."""
+    ok_url, reason = validate_outbound_url(base_url)
+    if not ok_url:
+        return {"ok": False, "metrics": [], "logs": [], "edges": [], "summary": reason}
+    settings = get_settings()
     base = base_url.rstrip("/")
     headers = _build_headers(auth_type, creds)
     pulled = {"metrics": [], "logs": [], "edges": [], "summary": ""}
 
     try:
-        async with httpx.AsyncClient(timeout=15.0, verify=False) as client:
+        async with httpx.AsyncClient(timeout=15.0, verify=settings.outbound_tls_verify) as client:
             if connector_type == "prometheus":
                 # Execute all configured golden-signal & cgroup v2 PromQL queries and merge per service
                 query_map = [

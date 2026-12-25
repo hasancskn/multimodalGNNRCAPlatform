@@ -113,6 +113,38 @@ def require_role(min_role: str):
     return _checker
 
 
+def require_role_if_strict(min_role: str):
+    """Enforce JWT + RBAC role when STRICT_RBAC=true; otherwise allow optional user for demo UX."""
+
+    async def _checker(
+        credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_scheme),
+        db: AsyncSession = Depends(get_db),
+    ):
+        cfg = get_settings()
+        if not cfg.strict_rbac:
+            return await get_optional_user(credentials, db)
+        user = await get_current_user(credentials, db)
+        if ROLE_HIERARCHY.get(user.role, 0) < ROLE_HIERARCHY.get(min_role, 99):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Sıkı RBAC modu: Bu işlem için en az '{min_role}' rolü gereklidir.",
+            )
+        return user
+
+    return _checker
+
+
+async def verify_api_key_if_strict(
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    authorization: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    cfg = get_settings()
+    if not cfg.strict_rbac:
+        return None
+    return await verify_ingest_api_key(x_api_key=x_api_key, authorization=authorization, db=db)
+
+
 async def verify_ingest_api_key(
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
     authorization: Optional[str] = Header(default=None),

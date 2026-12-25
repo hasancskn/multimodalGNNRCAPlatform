@@ -6,7 +6,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     app_name: str = "Nexus RCA Platform"
-    app_version: str = "1.1.0"
+    app_version: str = "1.2.0"
     database_url: str = "postgresql+asyncpg://nexus:nexus_rca_secure_pw@postgres:5432/nexus_rca"
     redis_url: str = "redis://redis:6379/0"
     retention_days: int = 30
@@ -14,6 +14,11 @@ class Settings(BaseSettings):
     jwt_secret_key: str = "change-this-in-production-nexus-rca-jwt-secret-2026"
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 720
+    encryption_master_key: str = ""
+    strict_rbac: bool = False
+    outbound_tls_verify: bool = True
+    ssrf_block_private_networks: bool = False
+    public_base_url: str = "http://localhost:8080"
 
     seed_admin_email: str = "admin@nexus-rca.local"
     seed_admin_password: str = "NexusAdmin!2026"

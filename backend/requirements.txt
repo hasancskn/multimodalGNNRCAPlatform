@@ -10,6 +10,9 @@ redis==5.2.1
 httpx==0.28.1
 python-multipart==0.0.20
 PyJWT==2.10.1
+cryptography==44.0.0
+opentelemetry-proto==1.29.0
+protobuf==5.29.2
 pyyaml==6.0.2
 drain3==0.9.11
 numpy==1.26.4

@@ -8,6 +8,8 @@ import httpx
 import numpy as np
 from PIL import Image
 
+from app.core.config import get_settings
+from app.core.crypto import decrypt_secret, redact_sensitive_text, validate_outbound_url
 from app.ml.anomaly_detector import ServiceAnomalySummary
 from app.ml.visual_renderer import VisualAcquisitionService, get_visual_service
 
@@ -287,10 +289,24 @@ class VLMProvider:
         t0: float,
     ) -> dict[str, Any] | None:
         base_url = str(cfg["vlm_base_url"]).rstrip("/")
+        ok_url, _ = validate_outbound_url(base_url)
+        if not ok_url:
+            return None
+        settings = get_settings()
         model_name = str(cfg["vlm_model_name"])
-        api_key = str(cfg.get("vlm_api_key") or "ollama")
+        api_key = decrypt_secret(str(cfg.get("vlm_api_key") or "ollama"))
         qlora_adapter = str(cfg.get("vlm_qlora_adapter") or "").strip()
         timeout_sec = float(cfg.get("vlm_timeout_seconds", 45))
+
+        # Redact PII, tokens, JWTs, API keys, and emails before sending log snippets to external VLM
+        sanitized_diff = [
+            {
+                **t,
+                "template": redact_sensitive_text(str(t.get("template", ""))),
+                "sample_raw": redact_sensitive_text(str(t.get("sample_raw", ""))),
+            }
+            for t in template_diff[:6]
+        ]
 
         prompt_text = (
             "Sen kurumsal bir SRE Kök Neden Analizi (RCA) Görsel-Dil Modelisin. "
@@ -301,7 +317,7 @@ class VLMProvider:
             '"visual_findings": ["..."], "log_evidence": ["..."], "propagation_chain": ["..."], "remediation_steps": ["..."]}\n\n'
             f"GNN Top-K Şüpheliler: {json.dumps(top_suspects[:3], ensure_ascii=False)}\n"
             f"Yayılım Zinciri Adayı: {json.dumps(propagation_chain, ensure_ascii=False)}\n"
-            f"Drain3 Log Şablon Farkları: {json.dumps(template_diff[:6], ensure_ascii=False)}\n"
+            f"Drain3 Log Şablon Farkları: {json.dumps(sanitized_diff, ensure_ascii=False)}\n"
         )
 
         content_blocks: list[dict[str, Any]] = [{"type": "text", "text": prompt_text}]
@@ -326,7 +342,7 @@ class VLMProvider:
             headers["X-QLoRA-Adapter"] = qlora_adapter
 
         try:
-            async with httpx.AsyncClient(timeout=timeout_sec) as client:
+            async with httpx.AsyncClient(timeout=timeout_sec, verify=settings.outbound_tls_verify) as client:
                 resp = await client.post(f"{base_url}/chat/completions", json=payload, headers=headers)
                 if resp.status_code != 200:
                     return None

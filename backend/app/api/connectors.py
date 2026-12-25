@@ -7,8 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.ingest import _ensure_service_node, _persist_logs
 from app.connectors.clients import pull_from_connector, test_connector
 from app.core.config import get_settings
+from app.core.crypto import encrypt_credentials_dict, validate_outbound_url
 from app.core.database import get_db
-from app.models.entities import ConnectorConfig, MetricSample, ServiceEdge
+from app.core.security import require_role_if_strict
+from app.models.entities import ConnectorConfig, MetricSample, ServiceEdge, User
 from app.schemas.dto import ConnectorCreateRequest, ConnectorUpdateRequest
 
 router = APIRouter(prefix="/api/v1", tags=["connectors"])
@@ -44,13 +46,20 @@ async def list_connectors(db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/connectors", status_code=201)
-async def create_connector(payload: ConnectorCreateRequest, db: AsyncSession = Depends(get_db)):
+async def create_connector(
+    payload: ConnectorCreateRequest,
+    db: AsyncSession = Depends(get_db),
+    _: User | None = Depends(require_role_if_strict("SRE")),
+):
+    ok_url, reason = validate_outbound_url(payload.base_url)
+    if not ok_url:
+        raise HTTPException(status_code=400, detail=reason)
     conn = ConnectorConfig(
         name=payload.name.strip(),
         connector_type=payload.connector_type,
         base_url=payload.base_url.strip(),
         auth_type=payload.auth_type,
-        credentials_json=payload.credentials_json,
+        credentials_json=encrypt_credentials_dict(payload.credentials_json),
         query_config_json=payload.query_config_json,
         is_enabled=payload.is_enabled,
         poll_interval_seconds=payload.poll_interval_seconds,
@@ -63,19 +72,28 @@ async def create_connector(payload: ConnectorCreateRequest, db: AsyncSession = D
 
 
 @router.put("/connectors/{connector_id}")
-async def update_connector(connector_id: int, payload: ConnectorUpdateRequest, db: AsyncSession = Depends(get_db)):
+async def update_connector(
+    connector_id: int,
+    payload: ConnectorUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+    _: User | None = Depends(require_role_if_strict("SRE")),
+):
     conn = (await db.execute(select(ConnectorConfig).where(ConnectorConfig.id == connector_id))).scalar_one_or_none()
     if not conn:
         raise HTTPException(status_code=404, detail="Bağlayıcı bulunamadı.")
     if payload.name is not None:
         conn.name = payload.name.strip()
     if payload.base_url is not None:
+        ok_url, reason = validate_outbound_url(payload.base_url)
+        if not ok_url:
+            raise HTTPException(status_code=400, detail=reason)
         conn.base_url = payload.base_url.strip()
     if payload.auth_type is not None:
         conn.auth_type = payload.auth_type
     if payload.credentials_json is not None:
         merged = dict(conn.credentials_json or {})
-        for k, v in payload.credentials_json.items():
+        encrypted_new = encrypt_credentials_dict(payload.credentials_json)
+        for k, v in encrypted_new.items():
             if v and v != "••••••••":
                 merged[k] = v
         conn.credentials_json = merged
@@ -92,7 +110,11 @@ async def update_connector(connector_id: int, payload: ConnectorUpdateRequest, d
 
 
 @router.delete("/connectors/{connector_id}")
-async def delete_connector(connector_id: int, db: AsyncSession = Depends(get_db)):
+async def delete_connector(
+    connector_id: int,
+    db: AsyncSession = Depends(get_db),
+    _: User | None = Depends(require_role_if_strict("SRE")),
+):
     conn = (await db.execute(select(ConnectorConfig).where(ConnectorConfig.id == connector_id))).scalar_one_or_none()
     if not conn:
         raise HTTPException(status_code=404, detail="Bağlayıcı bulunamadı.")

@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.auth import record_audit
 from app.core.database import get_db
 from app.core.redis_bus import get_redis_bus
-from app.core.security import get_optional_user
+from app.core.security import require_role_if_strict
 from app.ml.pipeline import run_full_rca_pipeline
 from app.models.entities import (
     Incident,
@@ -164,7 +164,7 @@ async def update_incident(
     incident_id: int,
     payload: IncidentUpdateRequest,
     db: AsyncSession = Depends(get_db),
-    user: Optional[User] = Depends(get_optional_user),
+    user: Optional[User] = Depends(require_role_if_strict("SRE")),
 ):
     inc = (await db.execute(select(Incident).where(Incident.id == incident_id))).scalar_one_or_none()
     if not inc:

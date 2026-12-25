@@ -230,3 +230,19 @@ class TrainingRun(Base):
     top3_accuracy: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     mrr: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+
+
+class NotificationChannel(Base):
+    __tablename__ = "notification_channels"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    channel_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)  # slack, teams, webhook
+    webhook_url: Mapped[str] = mapped_column(Text, nullable=False)  # encrypted with Fernet at rest
+    signing_secret: Mapped[str] = mapped_column(Text, default="", nullable=False)  # encrypted with Fernet
+    min_severity: Mapped[str] = mapped_column(String(24), default="high", nullable=False)  # critical, high, medium, low
+    is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    last_sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_status: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    last_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

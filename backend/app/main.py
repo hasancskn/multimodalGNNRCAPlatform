@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.api import auth, connectors, events, explorer, incidents, ingest, models, workbench
+from app.api import auth, connectors, events, explorer, incidents, ingest, models, notifications, workbench
 from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal
 from app.core.seed import seed_initial_data
@@ -62,6 +62,7 @@ app.include_router(incidents.router)
 app.include_router(workbench.router)
 app.include_router(explorer.router)
 app.include_router(connectors.router)
+app.include_router(notifications.router)
 app.include_router(models.router)
 
 

@@ -7,9 +7,11 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.connectors.notifications import dispatch_incident_notifications
 from app.core.database import get_db
+from app.core.otlp_decoder import parse_otlp_request
 from app.core.redis_bus import get_redis_bus
-from app.core.security import verify_ingest_api_key
+from app.core.security import verify_api_key_if_strict, verify_ingest_api_key
 from app.ml.anomaly_detector import analyze_service_window
 from app.ml.drain_parser import get_live_drain_processor
 from app.ml.pipeline import run_full_rca_pipeline
@@ -258,6 +260,10 @@ async def trigger_incident_from_live_data(
             "detected_at": inc.detected_at.isoformat(),
         },
     )
+    try:
+        await dispatch_incident_notifications(db, inc)
+    except Exception:
+        pass
     return inc
 
 
@@ -454,10 +460,14 @@ async def ingest_traces(
     return {"status": "accepted", "processed_spans": updated_edges}
 
 
-# OTLP/HTTP Compatible Endpoints (/v1/traces, /v1/logs, /v1/metrics)
+# OTLP/HTTP Compatible Endpoints (/v1/traces, /v1/logs, /v1/metrics — Protobuf & JSON)
 @router.post("/v1/traces")
-async def otlp_traces(request: Request, db: AsyncSession = Depends(get_db)):
-    body = await request.json()
+async def otlp_traces(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    _=Depends(verify_api_key_if_strict),
+):
+    body = await parse_otlp_request(request, "traces")
     span_by_id: dict[str, str] = {}
     raw_spans: list[tuple[str, str, float, bool]] = []
 
@@ -504,8 +514,12 @@ async def otlp_traces(request: Request, db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/v1/logs")
-async def otlp_logs(request: Request, db: AsyncSession = Depends(get_db)):
-    body = await request.json()
+async def otlp_logs(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    _=Depends(verify_api_key_if_strict),
+):
+    body = await parse_otlp_request(request, "logs")
     items: list[dict[str, Any]] = []
     for rl in body.get("resourceLogs", []):
         attrs = {a["key"]: next(iter(a.get("value", {}).values()), "") for a in rl.get("resource", {}).get("attributes", [])}
@@ -521,8 +535,12 @@ async def otlp_logs(request: Request, db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/v1/metrics")
-async def otlp_metrics(request: Request, db: AsyncSession = Depends(get_db)):
-    body = await request.json()
+async def otlp_metrics(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    _=Depends(verify_api_key_if_strict),
+):
+    body = await parse_otlp_request(request, "metrics")
     now = datetime.now(timezone.utc)
     count = 0
     for rm in body.get("resourceMetrics", []):
@@ -559,7 +577,11 @@ async def otlp_metrics(request: Request, db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/api/v1/webhooks/alertmanager")
-async def alertmanager_webhook(request: Request, db: AsyncSession = Depends(get_db)):
+async def alertmanager_webhook(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    _=Depends(verify_api_key_if_strict),
+):
     """Prometheus / Grafana / OpenShift Alertmanager webhook receiver -> auto-starts full RCA incident."""
     payload = await request.json()
     alerts = payload.get("alerts", [])

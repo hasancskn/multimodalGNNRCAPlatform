@@ -1,9 +1,22 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Check, Copy, DownloadCloud, Key, Play, Plus, RefreshCw, Terminal, Trash2 } from "lucide-react";
+import { Bell, Check, Copy, DownloadCloud, Key, Play, Plus, RefreshCw, Send, Terminal, Trash2 } from "lucide-react";
 import { apiFetch, formatRelativeTime } from "@/lib/api";
 import { ConnectorItem } from "@/lib/types";
+
+interface NotificationChannelRow {
+  id: number;
+  name: string;
+  channel_type: "slack" | "teams" | "webhook";
+  webhook_url_masked: string;
+  has_signing_secret: boolean;
+  min_severity: string;
+  is_enabled: boolean;
+  last_sent_at: string | null;
+  last_status: string | null;
+  last_message: string | null;
+}
 
 interface ApiKeyRow {
   id: number;
@@ -27,10 +40,18 @@ interface AgentSnippets {
 }
 
 export default function IntegrationsPage() {
-  const [tab, setTab] = useState<"connectors" | "agents" | "keys">("connectors");
+  const [tab, setTab] = useState<"connectors" | "notifications" | "agents" | "keys">("connectors");
   const [connectors, setConnectors] = useState<ConnectorItem[]>([]);
+  const [channels, setChannels] = useState<NotificationChannelRow[]>([]);
   const [apiKeys, setApiKeys] = useState<ApiKeyRow[]>([]);
   const [snippets, setSnippets] = useState<AgentSnippets | null>(null);
+
+  // New notification channel form
+  const [chName, setChName] = useState("");
+  const [chType, setChType] = useState<"slack" | "teams" | "webhook">("slack");
+  const [chUrl, setChUrl] = useState("");
+  const [chSecret, setChSecret] = useState("");
+  const [chMinSev, setChMinSev] = useState("high");
 
   // New connector form
   const [connName, setConnName] = useState("");
@@ -49,12 +70,14 @@ export default function IntegrationsPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const loadData = async () => {
-    const [cList, kList] = await Promise.all([
+    const [cList, kList, nList] = await Promise.all([
       apiFetch<ConnectorItem[]>("/connectors"),
       apiFetch<ApiKeyRow[]>("/auth/api-keys"),
+      apiFetch<NotificationChannelRow[]>("/notifications"),
     ]);
     setConnectors(cList);
     setApiKeys(kList);
+    setChannels(nList);
   };
 
   const loadSnippets = async (svc = snippetService, key = snippetKey) => {
@@ -117,6 +140,44 @@ export default function IntegrationsPage() {
     loadData();
   };
 
+  const handleCreateChannel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!chName.trim() || !chUrl.trim()) return;
+    try {
+      await apiFetch("/notifications", {
+        method: "POST",
+        body: JSON.stringify({
+          name: chName.trim(),
+          channel_type: chType,
+          webhook_url: chUrl.trim(),
+          signing_secret: chSecret.trim(),
+          min_severity: chMinSev,
+          is_enabled: true,
+        }),
+      });
+      setChName("");
+      setChUrl("");
+      setChSecret("");
+      setActionMsg("Yeni ChatOps / Webhook bildirim kanalı Fernet şifrelemesiyle kaydedildi.");
+      loadData();
+    } catch (err: unknown) {
+      setActionMsg(err instanceof Error ? err.message : "Kanal eklenemedi.");
+    }
+  };
+
+  const handleTestChannel = async (id: number) => {
+    setActionMsg("Test bildirimi gönderiliyor...");
+    const res = await apiFetch<{ ok: boolean; message: string }>(`/notifications/${id}/test`, { method: "POST" });
+    setActionMsg(res.message);
+    loadData();
+  };
+
+  const handleDeleteChannel = async (id: number) => {
+    await apiFetch(`/notifications/${id}`, { method: "DELETE" });
+    setActionMsg("Bildirim kanalı silindi.");
+    loadData();
+  };
+
   const handleCreateKey = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!keyName.trim()) return;
@@ -161,6 +222,10 @@ export default function IntegrationsPage() {
         <div className="flex items-center gap-1.5">
           <button type="button" onClick={() => setTab("connectors")} className={tab === "connectors" ? "btn-primary" : "btn-secondary"}>
             Pull Bağlayıcılar ({connectors.length})
+          </button>
+          <button type="button" onClick={() => setTab("notifications")} className={tab === "notifications" ? "btn-primary" : "btn-secondary"}>
+            <Bell className="w-3.5 h-3.5" />
+            <span>ChatOps Bildirimleri ({channels.length})</span>
           </button>
           <button type="button" onClick={() => setTab("agents")} className={tab === "agents" ? "btn-primary" : "btn-secondary"}>
             <Terminal className="w-3.5 h-3.5" />
@@ -318,6 +383,129 @@ export default function IntegrationsPage() {
             <button type="submit" className="btn-primary w-full justify-center">
               <Plus className="w-3.5 h-3.5" />
               <span>Bağlayıcıyı Kaydet</span>
+            </button>
+          </form>
+        </div>
+      )}
+
+      {tab === "notifications" && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+          <div className="xl:col-span-8 panel overflow-x-auto">
+            <div className="panel-header">
+              <span className="text-[13px] font-semibold">Çıkış Bildirim Kanalları (Slack / Microsoft Teams / İmzalı Webhook)</span>
+              <span className="font-mono-num text-[11px] text-muted">URL &amp; Secret Fernet ile şifrelenir</span>
+            </div>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Kanal / Tip</th>
+                  <th>Maskeli Webhook URL</th>
+                  <th>Min. Şiddet</th>
+                  <th>Son Gönderim</th>
+                  <th className="text-right">İşlemler</th>
+                </tr>
+              </thead>
+              <tbody>
+                {channels.map((ch) => (
+                  <tr key={ch.id}>
+                    <td>
+                      <div className="font-semibold text-ink">{ch.name}</div>
+                      <div className="font-mono-num text-[10.5px] uppercase text-muted">
+                        {ch.channel_type} {ch.has_signing_secret ? "· HMAC-SHA256" : ""}
+                      </div>
+                    </td>
+                    <td className="font-mono-num text-[11px] text-muted">{ch.webhook_url_masked}</td>
+                    <td className="font-mono-num text-[11px] uppercase font-semibold">{ch.min_severity}</td>
+                    <td>
+                      <div className="font-mono-num text-[11px]">
+                        <span className={ch.last_status === "ok" ? "text-healthy font-semibold" : ch.last_status === "failed" ? "text-critical font-semibold" : "text-muted"}>
+                          {(ch.last_status || "untested").toUpperCase()}
+                        </span>
+                      </div>
+                      {ch.last_message && (
+                        <div className="text-[10.5px] text-muted max-w-[200px] truncate" title={ch.last_message}>
+                          {ch.last_message}
+                        </div>
+                      )}
+                    </td>
+                    <td className="text-right whitespace-nowrap space-x-1.5">
+                      <button type="button" onClick={() => handleTestChannel(ch.id)} className="btn-secondary !py-1 !px-2 text-[11px]">
+                        <Send className="w-3 h-3" />
+                        <span>Test Gönder</span>
+                      </button>
+                      <button type="button" onClick={() => handleDeleteChannel(ch.id)} className="btn-secondary !py-1 !px-1.5 text-critical">
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {channels.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="text-center py-6 text-muted">
+                      Henüz tanımlı ChatOps veya Webhook bildirim kanalı yok.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <form onSubmit={handleCreateChannel} className="xl:col-span-4 panel p-4 space-y-3 h-fit">
+            <div className="text-[13px] font-semibold text-ink">Yeni Bildirim Kanalı Ekle</div>
+            <div>
+              <label className="text-[11px] font-semibold text-muted block mb-1">Kanal Adı</label>
+              <input
+                type="text"
+                className="input-field"
+                placeholder="Örn. SRE Kritik Slack Kanalı"
+                value={chName}
+                onChange={(e) => setChName(e.target.value)}
+                required
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[11px] font-semibold text-muted block mb-1">Platform</label>
+                <select className="input-field" value={chType} onChange={(e) => setChType(e.target.value as NotificationChannelRow["channel_type"])}>
+                  <option value="slack">Slack (Block Kit)</option>
+                  <option value="teams">Microsoft Teams</option>
+                  <option value="webhook">Özel JSON Webhook</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-muted block mb-1">En Düşük Şiddet</label>
+                <select className="input-field" value={chMinSev} onChange={(e) => setChMinSev(e.target.value)}>
+                  <option value="critical">CRITICAL</option>
+                  <option value="high">HIGH+</option>
+                  <option value="medium">MEDIUM+</option>
+                  <option value="low">ALL (LOW+)</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="text-[11px] font-semibold text-muted block mb-1">Webhook URL</label>
+              <input
+                type="url"
+                className="input-field font-mono-num"
+                placeholder="https://hooks.slack.com/services/..."
+                value={chUrl}
+                onChange={(e) => setChUrl(e.target.value)}
+                required
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-semibold text-muted block mb-1">Opsiyonel HMAC-SHA256 İmza Anahtarı</label>
+              <input
+                type="password"
+                className="input-field font-mono-num"
+                placeholder="X-Nexus-Signature başlığı için"
+                value={chSecret}
+                onChange={(e) => setChSecret(e.target.value)}
+              />
+            </div>
+            <button type="submit" className="btn-primary w-full justify-center">
+              <Plus className="w-3.5 h-3.5" />
+              <span>Kanalı Kaydet</span>
             </button>
           </form>
         </div>

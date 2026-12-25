@@ -147,3 +147,20 @@ class EdgeUpsertRequest(BaseModel):
     avg_latency_ms: float = 15.0
     error_rate: float = 0.0
     source_type: str = "manual"
+
+
+class NotificationChannelCreateRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    channel_type: str = Field(pattern="^(slack|teams|webhook)$")
+    webhook_url: str = Field(min_length=8)
+    signing_secret: str = ""
+    min_severity: str = Field(default="high", pattern="^(critical|high|medium|low)$")
+    is_enabled: bool = True
+
+
+class NotificationChannelUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    webhook_url: Optional[str] = None
+    signing_secret: Optional[str] = None
+    min_severity: Optional[str] = Field(default=None, pattern="^(critical|high|medium|low)$")
+    is_enabled: Optional[bool] = None

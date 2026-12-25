@@ -2,14 +2,16 @@ from collections import defaultdict
 from datetime import datetime, timezone
 
 import httpx
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import record_audit
+from app.core.config import get_settings
+from app.core.crypto import decrypt_secret, encrypt_secret, validate_outbound_url
 from app.core.database import get_db
 from app.core.redis_bus import get_redis_bus
-from app.core.security import get_optional_user
+from app.core.security import require_role_if_strict
 from app.ml.anomaly_detector import analyze_service_window
 from app.ml.gnn_engine import get_gnn_engine
 from app.models.entities import Incident, ModelConfiguration, TrainingRun, User
@@ -57,7 +59,7 @@ async def get_model_config(db: AsyncSession = Depends(get_db)):
 async def update_model_config(
     payload: ModelConfigUpdateRequest,
     db: AsyncSession = Depends(get_db),
-    user: User | None = Depends(get_optional_user),
+    user: User | None = Depends(require_role_if_strict("SRE")),
 ):
     cfg = (await db.execute(select(ModelConfiguration).where(ModelConfiguration.key == "default"))).scalar_one_or_none()
     if not cfg:
@@ -65,9 +67,15 @@ async def update_model_config(
         db.add(cfg)
 
     updates = payload.model_dump(exclude_none=True)
+    if "vlm_base_url" in updates and updates["vlm_base_url"]:
+        ok_url, reason = validate_outbound_url(updates["vlm_base_url"])
+        if not ok_url:
+            raise HTTPException(status_code=400, detail=reason)
     for field, val in updates.items():
-        if field == "vlm_api_key" and val == "••••••••":
-            continue
+        if field == "vlm_api_key":
+            if val == "••••••••" or not val:
+                continue
+            val = encrypt_secret(val)
         setattr(cfg, field, val)
 
     await record_audit(
@@ -88,7 +96,7 @@ async def update_model_config(
 async def trigger_gnn_retraining(
     epochs: int = 45,
     db: AsyncSession = Depends(get_db),
-    user: User | None = Depends(get_optional_user),
+    user: User | None = Depends(require_role_if_strict("SRE")),
 ):
     """Human-in-the-Loop GAT + GCN retraining on all SRE-confirmed incidents."""
     started = datetime.now(timezone.utc)
@@ -213,10 +221,15 @@ async def test_vlm_endpoint(db: AsyncSession = Depends(get_db)):
     cfg = (await db.execute(select(ModelConfiguration).where(ModelConfiguration.key == "default"))).scalar_one_or_none()
     if not cfg:
         return {"ok": False, "message": "Model yapılandırması bulunamadı."}
+    ok_url, reason = validate_outbound_url(cfg.vlm_base_url)
+    if not ok_url:
+        return {"ok": False, "message": reason}
+    settings = get_settings()
     url = cfg.vlm_base_url.rstrip("/") + "/models"
-    headers = {"Authorization": f"Bearer {cfg.vlm_api_key}"} if cfg.vlm_api_key else {}
+    plain_key = decrypt_secret(cfg.vlm_api_key)
+    headers = {"Authorization": f"Bearer {plain_key}"} if plain_key else {}
     try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
+        async with httpx.AsyncClient(timeout=8.0, verify=settings.outbound_tls_verify) as client:
             resp = await client.get(url, headers=headers)
             if 200 <= resp.status_code < 300:
                 return {"ok": True, "message": f"VLM API erişilebilir (HTTP {resp.status_code}) — Model: {cfg.vlm_model_name}"}
