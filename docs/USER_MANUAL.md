@@ -5,19 +5,19 @@
 
 ### İki Aşamalı + Çevrimiçi Tetiklemeli Mimari
 1. **Aşama 0 — Çevrimiçi Anomali Tespiti (15sn Kayan Pencere):**
-   - Her servis için temel çizgiye (baseline) göre **Sağlam Z-Skoru (Median + MAD)** hesaplanır:
+   - Gelen telemetri Redis kayan pencere tamponunda toplanır; her servis için temel çizgiye (baseline) göre **Sağlam Z-Skoru (Median + MAD)** ve **iki yönlü CUSUM değişim noktası** hesaplanır:
      `z = (x - median) / (1.4826 * MAD + eps + 0.05 * |median|)` ([-100, 100] aralığına kırpılır).
    - Servis durması / Pod çökmesi için `metric_missing_ratio`, bellek sızıntısı için Linux cgroup v2 `anon` bellek eğimi (page cache hariç, MB/dk) izlenir.
-   - Eşik aşımı veya Prometheus/Grafana/OpenShift Alertmanager webhook'u geldiğinde otomatik Olay (Incident) kaydı açılır.
-2. **Aşama 1 — Drain3 Log Şablonlama ve GNN Topoloji İzolasyonu:**
-   - Ham loglar **Drain3** (`depth=4`, `sim_th=0.4`, IP/UUID/sayı/hex maskeleme) ile ayrıştırılır.
+   - Eşik aşımı veya Prometheus/Grafana/OpenShift Alertmanager webhook'u geldiğinde otomatik Olay (Incident) kaydı açılır, SSE üzerinden arayüze canlı iletilir ve yapılandırılmış ChatOps kanallarına (Slack/Teams/Webhook) bildirim gönderilir.
+2. **Aşama 1 — Drain3 Log Şablonlama ve Kenar Öznitelikli GATv2 İzolasyonu:**
+   - Ham loglar **Drain3** (`depth=4`, `sim_th=0.4`, IP/UUID/sayı/hex maskeleme ve disk kalıcılığı `drain3_state.bin`) ile ayrıştırılır.
    - Desteklenen öznitelik düzenleri:
      - `T`: Yalnızca telemetri
      - `T+LC`: Telemetri + log sayım & hata oranları
      - `T+LT`: Telemetri + Drain3 TF-IDF + TruncatedSVD (varsayılan hafif üretim modu)
      - `T+LE`: Opsiyonel Sentence-Transformers MiniLM (kurulu değilse zenginleştirilmiş n-gram SVD fallback)
-   - **Karşılaştırmalı Düğüm Skorlama:** 2 katmanlı **GAT** (4 dikkat başlığı, ELU), 2 katmanlı **GCN**, **Sağlam Z-Skoru** ve **Kişiselleştirilmiş PageRank** Top-K sıralamaları eşzamanlı üretilir.
-   - **Human-in-the-Loop:** SRE mühendislerinin onayladığı kök neden etiketleriyle GAT+GCN modeli `/models` sayfasından tek tıkla yeniden eğitilebilir.
+   - **Karşılaştırmalı Düğüm Skorlama:** 2 katmanlı **Kenar Öznitelikli GATv2** (4 dikkat başlığı, ELU, `[call_rate, avg_latency_ms, error_rate]` kenar öznitelikleriyle), 2 katmanlı **GCN**, **Sağlam Z-Skoru** ve **Kişiselleştirilmiş PageRank** Top-K sıralamaları eşzamanlı üretilir.
+   - **Human-in-the-Loop:** SRE mühendislerinin onayladığı kök neden etiketleriyle GATv2+GCN modeli `/models` sayfasından **LOOCV doğrulama** ve sürüm **checkpoint rollback** desteğiyle yeniden eğitilebilir; canlı ablasyon sonuçları **LaTeX (`.tex`)** veya **CSV** olarak dışa aktarılabilir.
 3. **Aşama 2 — 3 Kanallı Görsel Edinme + Çok Modlu VLM Füzyonu:**
    - **Kanal 1:** Bağlı Grafana Image Renderer API snapshot yakalama.
    - **Kanal 2:** Yerleşik 4 panelli yüksek kontrastlı Matplotlib sentetik gözlemlenebilirlik panosu (1280×720 PNG).
