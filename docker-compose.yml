@@ -1,0 +1,169 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: nexus-rca-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-nexus}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nexus_rca_secure_pw}
+      POSTGRES_DB: ${POSTGRES_DB:-nexus_rca}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nexus} -d ${POSTGRES_DB:-nexus_rca}"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    container_name: nexus-rca-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: nexus-rca-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://nexus:nexus_rca_secure_pw@postgres:5432/nexus_rca}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-this-in-production-nexus-rca-jwt-secret-2026}
+      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-720}
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@nexus-rca.local}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-NexusAdmin!2026}
+      SEED_DEFAULT_API_KEY: ${SEED_DEFAULT_API_KEY:-nxrca_live_demo_ingest_key_2026}
+      DEFAULT_FEATURE_MODE: ${DEFAULT_FEATURE_MODE:-T+LT}
+      ANOMALY_WINDOW_SECONDS: ${ANOMALY_WINDOW_SECONDS:-15}
+      ANOMALY_Z_THRESHOLD: ${ANOMALY_Z_THRESHOLD:-3.5}
+      TOP_K_SUSPECTS: ${TOP_K_SUSPECTS:-3}
+      MEDIA_DIR: /app/media
+      VLM_ENABLED: ${VLM_ENABLED:-false}
+      VLM_API_BASE_URL: ${VLM_API_BASE_URL:-http://ollama:11434/v1}
+      VLM_API_KEY: ${VLM_API_KEY:-ollama}
+      VLM_MODEL_NAME: ${VLM_MODEL_NAME:-qwen2-vl:7b}
+      VLM_QLORA_ADAPTER: ${VLM_QLORA_ADAPTER:-}
+      VLM_TIMEOUT_SECONDS: ${VLM_TIMEOUT_SECONDS:-45}
+    volumes:
+      - media_data:/app/media
+      - model_data:/app/model_artifacts
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE: /api/v1
+    container_name: nexus-rca-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      NEXT_PUBLIC_API_BASE: /api/v1
+      INTERNAL_BACKEND_URL: http://backend:8000
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: nexus-rca-nginx
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    ports:
+      - "${NEXUS_PORT:-8080}:80"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+
+  # ---------------------------------------------------------------------------
+  # Optional Profile: Local VLM Engine (Ollama / OpenAI-compatible Multimodal)
+  # Start with: docker compose --profile gpu-vlm up -d
+  # ---------------------------------------------------------------------------
+  ollama:
+    image: ollama/ollama:latest
+    container_name: nexus-rca-ollama
+    profiles: ["gpu-vlm"]
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
+  # ---------------------------------------------------------------------------
+  # Optional Profile: Microservice Fault Simulator (Live Telemetry & Chaos)
+  # Start with: docker compose --profile demo-sandbox up -d --build
+  # ---------------------------------------------------------------------------
+  demo-sandbox:
+    build:
+      context: ./demo-sandbox
+      dockerfile: Dockerfile
+    container_name: nexus-rca-demo-sandbox
+    profiles: ["demo-sandbox"]
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      NEXUS_API_URL: http://backend:8000
+      NEXUS_API_KEY: ${SEED_DEFAULT_API_KEY:-nxrca_live_demo_ingest_key_2026}
+      EMIT_INTERVAL_SECONDS: 15
+      FAULT_CYCLE_INTERVAL: 120
+
+  # ---------------------------------------------------------------------------
+  # Optional Profile: Linux Host Telemetry & Log Agent
+  # Start with: docker compose --profile agent up -d --build
+  # ---------------------------------------------------------------------------
+  linux-agent:
+    build:
+      context: ./agents/linux-agent
+      dockerfile: Dockerfile
+    container_name: nexus-rca-linux-agent
+    profiles: ["agent"]
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      NEXUS_API_URL: http://backend:8000
+      NEXUS_API_KEY: ${SEED_DEFAULT_API_KEY:-nxrca_live_demo_ingest_key_2026}
+      SERVICE_NAME: host-worker-01
+      POLL_INTERVAL_SECONDS: 15
+      LOG_PATHS: /var/log/syslog,/var/log/messages
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys/fs/cgroup:/host/cgroup:ro
+
+volumes:
+  pg_data:
+  redis_data:
+  media_data:
+  model_data:
+  ollama_data:

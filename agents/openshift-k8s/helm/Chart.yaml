@@ -1,0 +1,6 @@
+apiVersion: v2
+name: nexus-rca-agent
+description: OpenShift (restricted-v2 SCC) & Kubernetes telemetry collector for Nexus RCA Platform
+type: application
+version: 1.0.0
+appVersion: "1.0.0"

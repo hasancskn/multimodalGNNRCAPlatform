@@ -1,0 +1,137 @@
+import base64
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import httpx
+
+
+def _build_headers(auth_type: str, creds: dict[str, Any]) -> dict[str, str]:
+    headers: dict[str, str] = {"Accept": "application/json"}
+    if auth_type == "bearer" and creds.get("token"):
+        headers["Authorization"] = f"Bearer {creds['token']}"
+    elif auth_type == "api_key" and creds.get("api_key"):
+        headers["Authorization"] = f"ApiKey {creds['api_key']}"
+    elif auth_type == "basic" and creds.get("username"):
+        raw = f"{creds.get('username', '')}:{creds.get('password', '')}".encode("utf-8")
+        headers["Authorization"] = f"Basic {base64.b64encode(raw).decode('ascii')}"
+    return headers
+
+
+async def test_connector(
+    connector_type: str,
+    base_url: str,
+    auth_type: str,
+    creds: dict[str, Any],
+) -> tuple[bool, str]:
+    base = base_url.rstrip("/")
+    headers = _build_headers(auth_type, creds)
+    endpoints = {
+        "prometheus": f"{base}/api/v1/status/runtimeinfo",
+        "grafana": f"{base}/api/health",
+        "elk": f"{base}/_cluster/health",
+        "loki": f"{base}/ready",
+        "jaeger": f"{base}/api/services",
+    }
+    url = endpoints.get(connector_type, base)
+    try:
+        async with httpx.AsyncClient(timeout=8.0, verify=False) as client:
+            resp = await client.get(url, headers=headers)
+            if 200 <= resp.status_code < 300:
+                return True, f"Bağlantı başarılı (HTTP {resp.status_code}) — {url}"
+            return False, f"Hedef servis HTTP {resp.status_code} döndürdü: {resp.text[:180]}"
+    except Exception as exc:
+        return False, f"Bağlantı hatası ({type(exc).__name__}): {str(exc)[:180]}"
+
+
+async def pull_from_connector(
+    connector_type: str,
+    base_url: str,
+    auth_type: str,
+    creds: dict[str, Any],
+    query_config: dict[str, Any],
+) -> dict[str, Any]:
+    """Pull metrics, logs, or trace dependency edges from an external monitoring system."""
+    base = base_url.rstrip("/")
+    headers = _build_headers(auth_type, creds)
+    pulled = {"metrics": [], "logs": [], "edges": [], "summary": ""}
+
+    try:
+        async with httpx.AsyncClient(timeout=15.0, verify=False) as client:
+            if connector_type == "prometheus":
+                p95_q = query_config.get("p95_query") or "up"
+                resp = await client.get(f"{base}/api/v1/query", params={"query": p95_q}, headers=headers)
+                resp.raise_for_status()
+                results = resp.json().get("data", {}).get("result", [])
+                for item in results:
+                    metric_labels = item.get("metric", {})
+                    svc = metric_labels.get("service") or metric_labels.get("job") or "prometheus-target"
+                    val = float(item["value"][1]) if item.get("value") else 0.0
+                    pulled["metrics"].append({"service_name": svc, "p95_latency_ms": val})
+                pulled["summary"] = f"Prometheus'tan {len(pulled['metrics'])} servis metriği çekildi."
+
+            elif connector_type == "loki":
+                logql = query_config.get("logql") or '{job=~".+"}'
+                now_ns = int(datetime.now(timezone.utc).timestamp() * 1e9)
+                start_ns = int((datetime.now(timezone.utc) - timedelta(minutes=10)).timestamp() * 1e9)
+                resp = await client.get(
+                    f"{base}/loki/api/v1/query_range",
+                    params={"query": logql, "start": start_ns, "end": now_ns, "limit": 100},
+                    headers=headers,
+                )
+                resp.raise_for_status()
+                streams = resp.json().get("data", {}).get("result", [])
+                for st in streams:
+                    lbl = st.get("stream", {})
+                    svc = lbl.get("service") or lbl.get("app") or lbl.get("job") or "loki-service"
+                    for _, line in st.get("values", []):
+                        pulled["logs"].append({"service_name": svc, "level": "ERROR" if "error" in line.lower() else "INFO", "raw_message": line})
+                pulled["summary"] = f"Loki'den {len(pulled['logs'])} log kaydı çekildi."
+
+            elif connector_type == "elk":
+                idx = query_config.get("index_pattern") or "logs-*"
+                size = int(query_config.get("size", 100))
+                body = {"size": size, "sort": [{"@timestamp": {"order": "desc"}}]}
+                resp = await client.post(f"{base}/{idx}/_search", json=body, headers=headers)
+                resp.raise_for_status()
+                hits = resp.json().get("hits", {}).get("hits", [])
+                for h in hits:
+                    src = h.get("_source", {})
+                    svc = src.get("service.name") or src.get("service") or src.get("kubernetes", {}).get("container", {}).get("name") or "elk-service"
+                    msg = src.get("message") or str(src)[:300]
+                    lvl = str(src.get("log.level") or src.get("level") or "INFO").upper()
+                    pulled["logs"].append({"service_name": svc, "level": lvl, "raw_message": msg})
+                pulled["summary"] = f"ELK/OpenSearch'ten {len(pulled['logs'])} log çekildi."
+
+            elif connector_type == "jaeger":
+                end_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+                lookback_ms = int(query_config.get("lookback_minutes", 15)) * 60 * 1000
+                resp = await client.get(
+                    f"{base}/api/dependencies",
+                    params={"endTs": end_ms, "lookback": lookback_ms},
+                    headers=headers,
+                )
+                resp.raise_for_status()
+                deps = resp.json().get("data", [])
+                for d in deps:
+                    pulled["edges"].append(
+                        {
+                            "source_service": d.get("parent", "unknown"),
+                            "target_service": d.get("child", "unknown"),
+                            "call_rate": float(d.get("callCount", 1)),
+                        }
+                    )
+                pulled["summary"] = f"Jaeger'dan {len(pulled['edges'])} servis bağımlılık kenarı çekildi."
+
+            elif connector_type == "grafana":
+                uid = query_config.get("dashboard_uid")
+                if uid:
+                    resp = await client.get(f"{base}/api/dashboards/uid/{uid}", headers=headers)
+                    resp.raise_for_status()
+                    title = resp.json().get("dashboard", {}).get("title", uid)
+                    pulled["summary"] = f"Grafana panosu doğrulandı: '{title}' (UID: {uid})."
+                else:
+                    pulled["summary"] = "Grafana bağlantısı doğrulandı."
+
+        return {"ok": True, **pulled}
+    except Exception as exc:
+        return {"ok": False, **pulled, "summary": f"Veri çekme başarısız: {str(exc)[:220]}"}

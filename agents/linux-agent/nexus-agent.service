@@ -1,0 +1,22 @@
+[Unit]
+Description=Nexus RCA Linux Host Telemetry & Log Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nobody
+Environment="NEXUS_API_URL=http://localhost:8080"
+Environment="NEXUS_API_KEY=nxrca_live_demo_ingest_key_2026"
+Environment="SERVICE_NAME=linux-host-01"
+Environment="POLL_INTERVAL_SECONDS=15"
+Environment="LOG_PATHS=/var/log/syslog,/var/log/messages"
+ExecStart=/usr/bin/python3 /opt/nexus-agent/agent.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadOnlyPaths=/
+
+[Install]
+WantedBy=multi-user.target

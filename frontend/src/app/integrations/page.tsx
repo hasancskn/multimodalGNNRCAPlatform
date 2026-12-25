@@ -1,0 +1,465 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { Check, Copy, DownloadCloud, Key, Play, Plus, RefreshCw, Terminal, Trash2 } from "lucide-react";
+import { apiFetch, formatRelativeTime } from "@/lib/api";
+import { ConnectorItem } from "@/lib/types";
+
+interface ApiKeyRow {
+  id: number;
+  name: string;
+  key_prefix: string;
+  scopes: string;
+  is_active: boolean;
+  last_used_at: string | null;
+  created_by: string;
+  created_at: string;
+}
+
+interface AgentSnippets {
+  server_url: string;
+  api_key_used: string;
+  docker_run: string;
+  systemd_unit: string;
+  oc_apply: string;
+  otel_collector_yaml: string;
+  alertmanager_yaml: string;
+}
+
+export default function IntegrationsPage() {
+  const [tab, setTab] = useState<"connectors" | "agents" | "keys">("connectors");
+  const [connectors, setConnectors] = useState<ConnectorItem[]>([]);
+  const [apiKeys, setApiKeys] = useState<ApiKeyRow[]>([]);
+  const [snippets, setSnippets] = useState<AgentSnippets | null>(null);
+
+  // New connector form
+  const [connName, setConnName] = useState("");
+  const [connType, setConnType] = useState<"prometheus" | "grafana" | "elk" | "loki" | "jaeger">("prometheus");
+  const [connUrl, setConnUrl] = useState("http://prometheus:9090");
+  const [connAuth, setConnAuth] = useState("none");
+  const [connToken, setConnToken] = useState("");
+
+  // New API Key form
+  const [keyName, setKeyName] = useState("");
+  const [createdRawKey, setCreatedRawKey] = useState<string | null>(null);
+  const [snippetService, setSnippetService] = useState("prod-worker-01");
+  const [snippetKey, setSnippetKey] = useState("nxrca_live_demo_ingest_key_2026");
+
+  const [actionMsg, setActionMsg] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const loadData = async () => {
+    const [cList, kList] = await Promise.all([
+      apiFetch<ConnectorItem[]>("/connectors"),
+      apiFetch<ApiKeyRow[]>("/auth/api-keys"),
+    ]);
+    setConnectors(cList);
+    setApiKeys(kList);
+  };
+
+  const loadSnippets = async (svc = snippetService, key = snippetKey) => {
+    const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:8080";
+    const res = await apiFetch<AgentSnippets>(
+      `/agents/snippets?service_name=${encodeURIComponent(svc)}&api_key=${encodeURIComponent(key)}&server_url=${encodeURIComponent(origin)}`
+    );
+    setSnippets(res);
+  };
+
+  useEffect(() => {
+    loadData();
+    loadSnippets();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const copyText = (id: string, txt: string) => {
+    navigator.clipboard.writeText(txt);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 1800);
+  };
+
+  const handleCreateConnector = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!connName.trim() || !connUrl.trim()) return;
+    await apiFetch("/connectors", {
+      method: "POST",
+      body: JSON.stringify({
+        name: connName.trim(),
+        connector_type: connType,
+        base_url: connUrl.trim(),
+        auth_type: connAuth,
+        credentials_json: connToken ? { token: connToken } : {},
+        is_enabled: true,
+      }),
+    });
+    setConnName("");
+    setConnToken("");
+    setActionMsg("Yeni bağlayıcı eklendi.");
+    loadData();
+  };
+
+  const handleTestConnector = async (id: number) => {
+    setActionMsg("Bağlantı test ediliyor...");
+    const res = await apiFetch<{ ok: boolean; message: string }>(`/connectors/${id}/test`, { method: "POST" });
+    setActionMsg(res.message);
+    loadData();
+  };
+
+  const handlePullConnector = async (id: number) => {
+    setActionMsg("Veri çekiliyor...");
+    const res = await apiFetch<{ ok: boolean; summary: string }>(`/connectors/${id}/pull`, { method: "POST" });
+    setActionMsg(res.summary);
+    loadData();
+  };
+
+  const handleDeleteConnector = async (id: number) => {
+    await apiFetch(`/connectors/${id}`, { method: "DELETE" });
+    setActionMsg("Bağlayıcı silindi.");
+    loadData();
+  };
+
+  const handleCreateKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!keyName.trim()) return;
+    try {
+      const res = await apiFetch<{ raw_key: string }>("/auth/api-keys", {
+        method: "POST",
+        body: JSON.stringify({ name: keyName.trim() }),
+      });
+      setCreatedRawKey(res.raw_key);
+      setSnippetKey(res.raw_key);
+      setKeyName("");
+      loadData();
+      loadSnippets(snippetService, res.raw_key);
+    } catch (err: unknown) {
+      setActionMsg(
+        err instanceof Error
+          ? `API anahtarı oluşturmak için SRE/Admin oturumu gereklidir (${err.message}).`
+          : "Anahtar oluşturulamadı."
+      );
+    }
+  };
+
+  const handleRevokeKey = async (id: number) => {
+    try {
+      await apiFetch(`/auth/api-keys/${id}`, { method: "DELETE" });
+      setActionMsg("API anahtarı iptal edildi.");
+      loadData();
+    } catch (err: unknown) {
+      setActionMsg(err instanceof Error ? err.message : "İptal başarısız.");
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-[18px] font-bold tracking-tight text-ink">Entegrasyonlar &amp; Agent Merkezi</h1>
+          <p className="text-[12px] text-muted m-0">
+            Prometheus, Grafana, ELK, Loki, Jaeger bağlayıcıları · Linux &amp; OpenShift (restricted-v2) Agent kurulum sihirbazı · API Anahtarları
+          </p>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button type="button" onClick={() => setTab("connectors")} className={tab === "connectors" ? "btn-primary" : "btn-secondary"}>
+            Pull Bağlayıcılar ({connectors.length})
+          </button>
+          <button type="button" onClick={() => setTab("agents")} className={tab === "agents" ? "btn-primary" : "btn-secondary"}>
+            <Terminal className="w-3.5 h-3.5" />
+            <span>Agent &amp; OTel Kurulum Sihirbazı</span>
+          </button>
+          <button type="button" onClick={() => setTab("keys")} className={tab === "keys" ? "btn-primary" : "btn-secondary"}>
+            <Key className="w-3.5 h-3.5" />
+            <span>API Anahtarları ({apiKeys.length})</span>
+          </button>
+        </div>
+      </div>
+
+      {actionMsg && (
+        <div className="panel p-2.5 text-[12px] bg-blue-600/10 border-blue-600/30 text-primary">
+          {actionMsg}
+        </div>
+      )}
+
+      {tab === "connectors" && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+          <div className="xl:col-span-8 panel overflow-x-auto">
+            <div className="panel-header">
+              <span className="text-[13px] font-semibold">Yapılandırılmış Gözlemlenebilirlik Bağlayıcıları</span>
+              <button type="button" onClick={loadData} className="btn-secondary !py-1 !px-2">
+                <RefreshCw className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Ad / Tip</th>
+                  <th>Hedef URL</th>
+                  <th>Son Test</th>
+                  <th>Son Çekim</th>
+                  <th className="text-right">İşlemler</th>
+                </tr>
+              </thead>
+              <tbody>
+                {connectors.map((c) => (
+                  <tr key={c.id}>
+                    <td>
+                      <div className="font-semibold text-ink">{c.name}</div>
+                      <div className="font-mono-num text-[10.5px] uppercase text-muted">{c.connector_type}</div>
+                    </td>
+                    <td className="font-mono-num text-[11.5px] max-w-[240px] truncate">{c.base_url}</td>
+                    <td>
+                      <div className="font-mono-num text-[11px]">
+                        <span
+                          className={
+                            c.last_test_status === "ok"
+                              ? "text-healthy font-semibold"
+                              : c.last_test_status === "failed"
+                              ? "text-critical font-semibold"
+                              : "text-muted"
+                          }
+                        >
+                          {(c.last_test_status || "untested").toUpperCase()}
+                        </span>
+                      </div>
+                      {c.last_test_message && (
+                        <div className="text-[10.5px] text-muted max-w-[220px] truncate" title={c.last_test_message}>
+                          {c.last_test_message}
+                        </div>
+                      )}
+                    </td>
+                    <td className="font-mono-num text-[11px] text-muted">{formatRelativeTime(c.last_pulled_at)}</td>
+                    <td className="text-right whitespace-nowrap space-x-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleTestConnector(c.id)}
+                        className="btn-secondary !py-1 !px-2 text-[11px]"
+                      >
+                        <Play className="w-3 h-3" />
+                        <span>Test Et</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handlePullConnector(c.id)}
+                        className="btn-secondary !py-1 !px-2 text-[11px]"
+                      >
+                        <DownloadCloud className="w-3 h-3" />
+                        <span>Veri Çek</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteConnector(c.id)}
+                        className="btn-secondary !py-1 !px-1.5 text-critical"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <form onSubmit={handleCreateConnector} className="xl:col-span-4 panel p-4 space-y-3 h-fit">
+            <div className="text-[13px] font-semibold text-ink">Yeni Bağlayıcı Ekle</div>
+            <div>
+              <label className="text-[11px] font-semibold text-muted block mb-1">Bağlayıcı Adı</label>
+              <input
+                type="text"
+                className="input-field"
+                placeholder="Örn. Prod Prometheus"
+                value={connName}
+                onChange={(e) => setConnName(e.target.value)}
+                required
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-semibold text-muted block mb-1">Sistem Tipi</label>
+              <select
+                className="input-field"
+                value={connType}
+                onChange={(e) => setConnType(e.target.value as ConnectorItem["connector_type"])}
+              >
+                <option value="prometheus">Prometheus (PromQL)</option>
+                <option value="grafana">Grafana (Image Renderer Snapshot)</option>
+                <option value="elk">ELK / OpenSearch (DSL)</option>
+                <option value="loki">Loki (LogQL)</option>
+                <option value="jaeger">Jaeger / Tempo (Span &amp; Topoloji)</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[11px] font-semibold text-muted block mb-1">Sunucu URL</label>
+              <input
+                type="text"
+                className="input-field font-mono-num"
+                value={connUrl}
+                onChange={(e) => setConnUrl(e.target.value)}
+                required
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-semibold text-muted block mb-1">Kimlik Doğrulama</label>
+              <select className="input-field" value={connAuth} onChange={(e) => setConnAuth(e.target.value)}>
+                <option value="none">Yok</option>
+                <option value="bearer">Bearer / Service Account Token</option>
+                <option value="api_key">API Key</option>
+                <option value="basic">Basic Auth</option>
+              </select>
+            </div>
+            {connAuth !== "none" && (
+              <div>
+                <label className="text-[11px] font-semibold text-muted block mb-1">Token / Anahtar</label>
+                <input
+                  type="password"
+                  className="input-field font-mono-num"
+                  value={connToken}
+                  onChange={(e) => setConnToken(e.target.value)}
+                />
+              </div>
+            )}
+            <button type="submit" className="btn-primary w-full justify-center">
+              <Plus className="w-3.5 h-3.5" />
+              <span>Bağlayıcıyı Kaydet</span>
+            </button>
+          </form>
+        </div>
+      )}
+
+      {tab === "agents" && snippets && (
+        <div className="space-y-4">
+          <div className="panel p-3.5 flex flex-wrap items-end gap-3">
+            <div className="flex-1 min-w-[200px]">
+              <label className="text-[11px] font-semibold text-muted block mb-1">Hedef Servis / Host Adı</label>
+              <input
+                type="text"
+                className="input-field font-mono-num"
+                value={snippetService}
+                onChange={(e) => setSnippetService(e.target.value)}
+              />
+            </div>
+            <div className="flex-1 min-w-[260px]">
+              <label className="text-[11px] font-semibold text-muted block mb-1">Gömülecek Ingestion API Anahtarı</label>
+              <input
+                type="text"
+                className="input-field font-mono-num"
+                value={snippetKey}
+                onChange={(e) => setSnippetKey(e.target.value)}
+              />
+            </div>
+            <button type="button" onClick={() => loadSnippets(snippetService, snippetKey)} className="btn-primary">
+              Komutları Güncelle
+            </button>
+          </div>
+
+          {(
+            [
+              ["docker", "1. Linux Host Agent — Docker Run (cgroup v2 anon bellek + /proc + log)", snippets.docker_run],
+              ["systemd", "2. Linux Host Agent — systemd Servis Birimi (/etc/systemd/system/nexus-agent.service)", snippets.systemd_unit],
+              ["ocp", "3. OpenShift (restricted-v2 SCC) & Kubernetes DaemonSet Kurulumu", snippets.oc_apply],
+              ["otel", "4. OpenTelemetry Collector Pipeline (OTLP/HTTP → /v1/traces, /v1/logs, /v1/metrics)", snippets.otel_collector_yaml],
+              ["am", "5. Prometheus / OpenShift Alertmanager Webhook Yapılandırması", snippets.alertmanager_yaml],
+            ] as const
+          ).map(([id, heading, code]) => (
+            <div key={id} className="panel">
+              <div className="panel-header">
+                <span className="text-[12.5px] font-semibold text-ink">{heading}</span>
+                <button
+                  type="button"
+                  onClick={() => copyText(id, code)}
+                  className="btn-secondary !py-1 !px-2 text-[11.5px]"
+                >
+                  {copiedId === id ? <Check className="w-3.5 h-3.5 text-healthy" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedId === id ? "Kopyalandı" : "Kopyala"}</span>
+                </button>
+              </div>
+              <pre className="p-3.5 m-0 overflow-x-auto text-[11.5px] font-mono-num bg-canvas text-ink">
+                {code}
+              </pre>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === "keys" && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+          <div className="xl:col-span-8 panel overflow-x-auto">
+            <div className="panel-header">
+              <span className="text-[13px] font-semibold">Ingestion &amp; OTLP API Anahtarları</span>
+            </div>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Ad</th>
+                  <th>Önek</th>
+                  <th>Kapsam</th>
+                  <th>Durum</th>
+                  <th>Son Kullanım</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {apiKeys.map((k) => (
+                  <tr key={k.id}>
+                    <td className="font-medium">{k.name}</td>
+                    <td className="font-mono-num text-[11.5px]">{k.key_prefix}••••••••</td>
+                    <td className="font-mono-num text-[11px] text-muted">{k.scopes}</td>
+                    <td className="font-mono-num text-[11px]">
+                      <span className={k.is_active ? "text-healthy font-semibold" : "text-critical"}>
+                        {k.is_active ? "AKTİF" : "İPTAL"}
+                      </span>
+                    </td>
+                    <td className="font-mono-num text-[11px] text-muted">{formatRelativeTime(k.last_used_at)}</td>
+                    <td className="text-right">
+                      {k.is_active && (
+                        <button
+                          type="button"
+                          onClick={() => handleRevokeKey(k.id)}
+                          className="btn-secondary !py-1 !px-2 text-[11px] text-critical"
+                        >
+                          İptal Et
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <form onSubmit={handleCreateKey} className="xl:col-span-4 panel p-4 space-y-3 h-fit">
+            <div className="text-[13px] font-semibold text-ink">Yeni API Anahtarı Üret</div>
+            <p className="text-[11.5px] text-muted m-0">
+              Yeni anahtar oluşturmak için SRE veya Admin rolüyle oturum açmış olmalısınız.
+            </p>
+            <input
+              type="text"
+              className="input-field"
+              placeholder="Örn. OpenShift Prod Kümesi"
+              value={keyName}
+              onChange={(e) => setKeyName(e.target.value)}
+              required
+            />
+            <button type="submit" className="btn-primary w-full justify-center">
+              <Key className="w-3.5 h-3.5" />
+              <span>Anahtar Oluştur</span>
+            </button>
+            {createdRawKey && (
+              <div className="p-2.5 bg-green-700/10 border border-green-700/30 rounded-sm space-y-1.5">
+                <div className="text-[11px] font-semibold text-healthy">
+                  Yeni API Anahtarı (yalnızca bir kez gösterilir):
+                </div>
+                <div className="font-mono-num text-[11.5px] break-all text-ink">{createdRawKey}</div>
+                <button
+                  type="button"
+                  onClick={() => copyText("rawkey", createdRawKey)}
+                  className="btn-secondary !py-1 !px-2 text-[11px]"
+                >
+                  <Copy className="w-3 h-3" />
+                  <span>Kopyala</span>
+                </button>
+              </div>
+            )}
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

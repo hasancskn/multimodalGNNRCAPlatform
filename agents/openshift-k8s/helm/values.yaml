@@ -1,0 +1,16 @@
+image:
+  repository: otel/opentelemetry-collector-contrib
+  tag: "0.114.0"
+  pullPolicy: IfNotPresent
+
+nexus:
+  endpoint: "http://nexus-rca.example.com"
+  apiKey: "nxrca_replace_with_your_key"
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 384Mi
