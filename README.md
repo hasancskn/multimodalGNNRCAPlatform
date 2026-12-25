@@ -23,6 +23,18 @@ Modern mikroservis ortamlarında tek bir kök arıza (ör. veritabanı bağlant�
 
 ---
 
+## Ekran Görüntüleri (Karbon Koyu Tema)
+
+| Komuta Merkezi — Canlı Topoloji & KPI Şeridi | Olay Savaş Odası — GATv2, Çoklu Yöntem & Drain3 |
+|---|---|
+| ![Komuta Merkezi](./docs/screenshots/01-command-center-dark.png) | ![Olay Savaş Odası GNN](./docs/screenshots/02-war-room-gnn-dark.png) |
+
+| Aşama 2 — Çok Modlu VLM Teşhis Raporu & Runbook | Model & Benchmark Merkezi — Canlı Ablasyon & Rollback |
+|---|---|
+| ![VLM Teşhis Raporu](./docs/screenshots/03-war-room-vlm-dark.png) | ![Model ve Ablasyon](./docs/screenshots/04-models-ablation-dark.png) |
+
+---
+
 ## Sistem Mimarisi
 
 ```mermaid
