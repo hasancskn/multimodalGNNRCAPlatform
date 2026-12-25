@@ -175,7 +175,7 @@ export default function ExplorerPage() {
               {label}
             </button>
           ))}
-          <button type="button" onClick={loadAll} className="btn-secondary">
+          <button type="button" onClick={loadAll} className="btn-secondary" aria-label="Verileri Yenile" title="Yenile">
             <RefreshCw className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -188,9 +188,9 @@ export default function ExplorerPage() {
       )}
 
       {tab === "topology" && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           <div className="xl:col-span-8 panel p-2">
-            <TopologyGraph nodes={nodes} edges={edges} height={460} />
+            <TopologyGraph nodes={nodes} edges={edges} height={540} />
           </div>
           <div className="xl:col-span-4 space-y-4">
             <form onSubmit={handleAddNode} className="panel p-3.5 space-y-2.5">
@@ -239,31 +239,34 @@ export default function ExplorerPage() {
               </button>
             </form>
 
-            <div className="panel max-h-[210px] overflow-y-auto">
+            <div className="panel">
               <div className="panel-header">
                 <span className="text-[12px] font-semibold">Aktif Kenarlar ({edges.length})</span>
               </div>
-              <table className="data-table">
-                <tbody>
-                  {edges.map((e) => (
-                    <tr key={`${e.id}-${e.source}-${e.target}`}>
-                      <td className="font-mono-num text-[11px]">
-                        {e.source} → {e.target}
-                      </td>
-                      <td className="text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteEdge(e.id)}
-                          className="text-critical hover:underline p-1"
-                          title="Kenarı sil"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="max-h-[225px] overflow-y-auto">
+                <table className="data-table">
+                  <tbody>
+                    {edges.map((e) => (
+                      <tr key={`${e.id}-${e.source}-${e.target}`}>
+                        <td className="font-mono-num text-[11px] whitespace-nowrap">
+                          {e.source} → {e.target}
+                        </td>
+                        <td className="text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteEdge(e.id)}
+                            className="text-critical hover:underline p-1"
+                            aria-label={`Bağımlılığı sil: ${e.source} -> ${e.target}`}
+                            title="Kenarı sil"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         </div>
@@ -294,13 +297,13 @@ export default function ExplorerPage() {
               <tbody>
                 {templates.map((t) => (
                   <tr key={t.id}>
-                    <td className="font-mono-num font-semibold">{t.service_name}</td>
-                    <td className="font-mono-num text-muted">#{t.cluster_id}</td>
+                    <td className="font-mono-num font-semibold whitespace-nowrap">{t.service_name}</td>
+                    <td className="font-mono-num text-muted whitespace-nowrap">#{t.cluster_id}</td>
                     <td className="font-mono-num text-[11.5px]">{t.template_text}</td>
                     <td className="font-mono-num text-right">{t.param_count}</td>
                     <td className="font-mono-num text-right font-semibold">{t.total_count}</td>
                     <td className="font-mono-num text-right text-critical font-semibold">{t.error_count}</td>
-                    <td className="font-mono-num text-[11px] text-muted">{formatRelativeTime(t.last_seen)}</td>
+                    <td className="font-mono-num text-[11px] text-muted whitespace-nowrap">{formatRelativeTime(t.last_seen)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -313,10 +316,10 @@ export default function ExplorerPage() {
         <div className="space-y-3">
           <div className="panel p-3 flex flex-wrap items-center gap-2.5">
             <div className="relative flex-1 min-w-[200px]">
-              <Search className="w-3.5 h-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
-                className="input-field pl-8"
+                className="input-field input-search"
                 placeholder="Ham log veya şablon içinde ara..."
                 value={queryText}
                 onChange={(e) => setQueryText(e.target.value)}
@@ -374,8 +377,8 @@ export default function ExplorerPage() {
                       </span>
                     </td>
                     <td className="font-mono-num text-[11.5px] font-semibold whitespace-nowrap">{l.service_name}</td>
-                    <td className="font-mono-num text-[11px] text-muted">#{l.template_cluster_id ?? "-"}</td>
-                    <td className="font-mono-num text-[11.5px] break-all">{l.raw_message}</td>
+                    <td className="font-mono-num text-[11px] text-muted whitespace-nowrap">#{l.template_cluster_id ?? "-"}</td>
+                    <td className="font-mono-num text-[11.5px] break-words">{l.raw_message}</td>
                   </tr>
                 ))}
               </tbody>

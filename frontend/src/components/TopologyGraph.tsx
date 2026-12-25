@@ -33,7 +33,6 @@ export function TopologyGraph({
   const isDark = theme === "dark";
 
   const { flowNodes, flowEdges } = useMemo(() => {
-    // Compute topological depth (layered left-to-right layout)
     const incoming: Record<string, number> = {};
     const adj: Record<string, string[]> = {};
     nodes.forEach((n) => {
@@ -71,9 +70,15 @@ export function TopologyGraph({
       byLayer[layer].push(n);
     });
 
+    // Vertically center layers so the graph fills the viewport cleanly without empty vertical bands
+    const maxLayerCount = Math.max(...Object.values(byLayer).map((arr) => arr.length), 1);
+    const rowSpacing = 112;
+    const colSpacing = 278;
+
     const fNodes: Node[] = [];
     Object.entries(byLayer).forEach(([layerStr, items]) => {
       const layer = Number(layerStr);
+      const yOffset = ((maxLayerCount - items.length) * rowSpacing) / 2;
       items.forEach((item, idx) => {
         const z = item.anomaly_score ?? item.last_anomaly_score ?? 0;
         const gatP = item.gat_probability ?? 0;
@@ -81,23 +86,23 @@ export function TopologyGraph({
         const isCrit = isTop || item.health_status === "critical" || z >= 8 || (item.metric_missing_ratio ?? 0) >= 0.45;
         const isWarn = !isCrit && (item.health_status === "degraded" || item.is_anomalous || z >= 3.5);
 
-        const borderColor = isCrit ? "#DC2626" : isWarn ? "#D97706" : isDark ? "#30363D" : "#CBD5E1";
+        const borderColor = isCrit ? "#EF4444" : isWarn ? "#F59E0B" : isDark ? "#38414E" : "#CBD5E1";
         const bgColor = isTop
           ? isDark
-            ? "#2A1215"
+            ? "#2C1417"
             : "#FEF2F2"
           : isWarn
           ? isDark
-            ? "#261C0E"
+            ? "#2A1F0D"
             : "#FFFBEB"
           : isDark
           ? "#161B22"
           : "#FFFFFF";
-        const badgeColor = isCrit ? "#DC2626" : isWarn ? "#D97706" : "#15803D";
+        const badgeColor = isCrit ? "#EF4444" : isWarn ? "#F59E0B" : "#16A34A";
 
         fNodes.push({
           id: item.name,
-          position: { x: layer * 225 + 24, y: idx * 96 + 24 },
+          position: { x: layer * colSpacing + 24, y: idx * rowSpacing + yOffset + 20 },
           sourcePosition: Position.Right,
           targetPosition: Position.Left,
           data: {
@@ -105,23 +110,20 @@ export function TopologyGraph({
               <div className="text-left leading-tight">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono-num font-semibold text-[11.5px] truncate">{item.name}</span>
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: badgeColor }}
-                  />
+                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: badgeColor }} />
                 </div>
-                <div className="mt-1 flex items-center justify-between gap-2 text-[10px] font-mono-num opacity-80">
+                <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] font-mono-num opacity-85">
                   <span>Z: {z.toFixed(1)}</span>
                   {gatP > 0 ? (
-                    <span className="font-semibold" style={{ color: isTop ? "#DC2626" : undefined }}>
-                      GAT: {(gatP * 100).toFixed(0)}%
+                    <span className="font-semibold" style={{ color: isTop ? "#EF4444" : undefined }}>
+                      GATv2: {(gatP * 100).toFixed(0)}%
                     </span>
                   ) : (
                     <span>{item.tier || "service"}</span>
                   )}
                 </div>
                 {(item.metric_missing_ratio ?? 0) >= 0.45 && (
-                  <div className="mt-0.5 text-[9.5px] font-mono-num font-semibold text-red-600">
+                  <div className="mt-0.5 text-[9.5px] font-mono-num font-semibold text-red-500">
                     MISSING: {Math.round((item.metric_missing_ratio ?? 0) * 100)}%
                   </div>
                 )}
@@ -129,13 +131,13 @@ export function TopologyGraph({
             ),
           },
           style: {
-            width: 174,
-            padding: "8px 10px",
+            width: 180,
+            padding: "9px 11px",
             borderRadius: "4px",
             border: `${isTop ? 2 : 1}px solid ${borderColor}`,
             background: bgColor,
             color: isDark ? "#E6EDF3" : "#111827",
-            boxShadow: isTop ? "0 0 0 2px rgba(220, 38, 38, 0.18)" : "none",
+            boxShadow: isTop ? "0 0 0 2px rgba(220, 38, 38, 0.22)" : "none",
             cursor: onSelectService ? "pointer" : "default",
           },
         });
@@ -146,7 +148,17 @@ export function TopologyGraph({
       const attn = e.attention_weight ?? 0;
       const errRate = e.error_rate ?? 0;
       const isHot = errRate >= 5 || (e.propagation_intensity ?? 0) >= 0.55;
-      const stroke = isHot ? "#DC2626" : attn >= 0.3 ? "#D97706" : isDark ? "#4B5563" : "#94A3B8";
+      const stroke = isHot
+        ? isDark
+          ? "#F87171"
+          : "#DC2626"
+        : attn >= 0.3
+        ? isDark
+          ? "#FBBF24"
+          : "#D97706"
+        : isDark
+        ? "#6E7A8A"
+        : "#94A3B8";
       const label =
         attn > 0
           ? `α=${attn.toFixed(2)}`
@@ -158,6 +170,7 @@ export function TopologyGraph({
         id: `e-${e.source}-${e.target}-${idx}`,
         source: e.source,
         target: e.target,
+        type: "smoothstep",
         label,
         animated: isHot,
         markerEnd: {
@@ -168,16 +181,21 @@ export function TopologyGraph({
         },
         style: {
           stroke,
-          strokeWidth: isHot ? 2.2 : 1.3,
+          strokeWidth: isHot ? 2.2 : 1.5,
         },
         labelStyle: {
-          fontSize: 9.5,
+          fontSize: 10,
+          fontWeight: 500,
           fontFamily: "'JetBrains Mono', monospace",
-          fill: isDark ? "#9CA3AF" : "#475569",
+          fill: isDark ? "#E6EDF3" : "#334155",
         },
+        labelBgPadding: [4, 2] as [number, number],
+        labelBgBorderRadius: 3,
         labelBgStyle: {
-          fill: isDark ? "#0E1116" : "#FFFFFF",
-          fillOpacity: 0.9,
+          fill: isDark ? "#161B22" : "#FFFFFF",
+          stroke: isDark ? "#30363D" : "#DDE1E6",
+          strokeWidth: 1,
+          fillOpacity: 0.96,
         },
       };
     });
@@ -186,11 +204,13 @@ export function TopologyGraph({
   }, [nodes, edges, highlightService, isDark, onSelectService]);
 
   return (
-    <div style={{ height }} className="w-full bg-canvas rounded-sm overflow-hidden">
+    <div style={{ height }} className="w-full bg-canvas rounded-sm overflow-hidden border border-line/60">
       <ReactFlow
         nodes={flowNodes}
         edges={flowEdges}
         fitView
+        minZoom={0.2}
+        maxZoom={1.5}
         fitViewOptions={{ padding: 0.18 }}
         proOptions={{ hideAttribution: true }}
         onNodeClick={(_, node) => onSelectService?.(node.id)}

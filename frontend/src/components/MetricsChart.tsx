@@ -55,7 +55,10 @@ function SingleMetricPanel({
 
     const refSeries = metricsSeries[services[0]] || Object.values(metricsSeries)[0] || [];
     const xLabels = refSeries.map((p, idx) => p.timestamp || `W${idx}`);
-    const colors = ["#DC2626", "#1D4ED8", "#D97706", "#4B5563"];
+    // High-contrast accessible series palettes for Light and Carbon Dark themes
+    const colors = isDark
+      ? ["#F87171", "#60A5FA", "#FBBF24", "#34D399"]
+      : ["#DC2626", "#1D4ED8", "#D97706", "#475569"];
 
     const series: echarts.SeriesOption[] = services.map((svc, idx) => {
       const pts = metricsSeries[svc] || [];

@@ -350,9 +350,9 @@ export default function WorkbenchPage() {
                   : "border-line bg-canvas hover:bg-subtle"
               }`}
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[12.5px] font-semibold text-ink">{sc.name}</span>
-                <span className="font-mono-num text-[10.5px] px-1.5 py-0.5 bg-surface border border-line rounded-sm text-muted">
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[12.5px] font-semibold text-ink leading-snug">{sc.name}</span>
+                <span className="font-mono-num text-[10.5px] px-1.5 py-0.5 bg-surface border border-line rounded-sm text-muted whitespace-nowrap shrink-0">
                   {sc.expected_root_cause}
                 </span>
               </div>
@@ -521,10 +521,12 @@ export default function WorkbenchPage() {
 
           <div className="panel">
             <div className="panel-header">
-              <span className="text-[13px] font-semibold text-ink">
-                Servis Topolojisi (Opsiyonel JSON / YAML)
+              <span className="text-[13px] font-semibold text-ink whitespace-nowrap">
+                Servis Topolojisi (JSON / YAML)
               </span>
-              <span className="text-[11px] text-muted font-mono-num">Boşsa mevcut canlı graf kullanılır</span>
+              <span className="text-[11px] text-muted font-mono-num whitespace-nowrap">
+                Boşsa canlı graf kullanılır
+              </span>
             </div>
             <div className="p-3">
               <textarea

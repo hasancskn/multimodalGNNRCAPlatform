@@ -243,23 +243,23 @@ export default function IncidentWarRoomPage() {
         {/* Left/Top: Service Dependency Graph with GAT Attention */}
         <div className="xl:col-span-6 panel flex flex-col">
           <div className="panel-header">
-            <div>
+            <div className="min-w-0">
               <h2 className="text-[13px] font-semibold text-ink">
-                Servis Bağımlılık Grafı ve GAT Dikkat Ağırlıkları (α)
+                Servis Bağımlılık Grafı ve GATv2 Dikkat Ağırlıkları (α)
               </h2>
               <span className="text-[11px] text-muted">
-                Zaman serisini odaklamak için bir servis düğümüne tıklayın (Odak: <span className="font-mono-num font-semibold text-ink">{focusSvc}</span>)
+                Zaman serisini odaklamak için bir düğüme tıklayın (Odak: <span className="font-mono-num font-semibold text-ink">{focusSvc}</span>)
               </span>
             </div>
-            <span className="text-[11px] font-mono-num text-muted">
-              {incident.gnn_results?.trained_checkpoint_used ? "Eğitilmiş GAT" : "Hibrit Soğuk Başlangıç"}
+            <span className="text-[10.5px] font-mono-num px-2 py-0.5 bg-subtle border border-line rounded-sm text-muted whitespace-nowrap shrink-0">
+              {incident.gnn_results?.trained_checkpoint_used ? "Eğitilmiş GATv2" : "Hibrit Soğuk Başlangıç"}
             </span>
           </div>
           <div className="p-2 flex-1">
             <TopologyGraph
               nodes={incident.topology_snapshot?.nodes || []}
               edges={incident.topology_snapshot?.edges || []}
-              height={370}
+              height={390}
               highlightService={incident.top_suspect_service}
               onSelectService={(svc) => setSelectedService(svc)}
             />
@@ -272,9 +272,9 @@ export default function IncidentWarRoomPage() {
           <div className="panel">
             <div className="panel-header">
               <h2 className="text-[13px] font-semibold text-ink">
-                Çoklu Yöntem Karşılaştırması (Top-3 Sıralaması)
+                Çoklu Yöntem Karşılaştırması (Top-3)
               </h2>
-              <span className="text-[11px] font-mono-num text-muted">
+              <span className="text-[11px] font-mono-num text-muted whitespace-nowrap shrink-0">
                 Öznitelik Boyutu: {incident.gnn_results?.node_features_dim || 0}
               </span>
             </div>
@@ -282,53 +282,55 @@ export default function IncidentWarRoomPage() {
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Sıra</th>
-                    <th>GAT (4 Başlık, ELU)</th>
+                    <th className="w-[46px]">Sıra</th>
+                    <th>GATv2 (4 Head)</th>
                     <th>GCN</th>
-                    <th>Sağlam Z-Skoru</th>
-                    <th>Personalized PageRank</th>
+                    <th>Sağlam Z</th>
+                    <th>PageRank</th>
                   </tr>
                 </thead>
                 <tbody>
                   {[0, 1, 2].map((idx) => (
                     <tr key={idx}>
                       <td className="font-mono-num font-bold text-muted">#{idx + 1}</td>
-                      <td className="font-mono-num">
+                      <td className="font-mono-num leading-tight">
                         {gatList[idx] ? (
-                          <span className={idx === 0 ? "text-critical font-bold" : ""}>
-                            {gatList[idx].service}{" "}
-                            <span className="text-muted">({(gatList[idx].score * 100).toFixed(1)}%)</span>
-                          </span>
+                          <>
+                            <div className={`text-[11.5px] whitespace-nowrap ${idx === 0 ? "text-critical font-bold" : "font-medium"}`}>
+                              {gatList[idx].service}
+                            </div>
+                            <div className="text-[10.5px] text-muted">%{(gatList[idx].score * 100).toFixed(1)}</div>
+                          </>
                         ) : (
                           "—"
                         )}
                       </td>
-                      <td className="font-mono-num">
+                      <td className="font-mono-num leading-tight">
                         {gcnList[idx] ? (
-                          <span>
-                            {gcnList[idx].service}{" "}
-                            <span className="text-muted">({(gcnList[idx].score * 100).toFixed(1)}%)</span>
-                          </span>
+                          <>
+                            <div className="text-[11.5px] whitespace-nowrap font-medium">{gcnList[idx].service}</div>
+                            <div className="text-[10.5px] text-muted">%{(gcnList[idx].score * 100).toFixed(1)}</div>
+                          </>
                         ) : (
                           "—"
                         )}
                       </td>
-                      <td className="font-mono-num">
+                      <td className="font-mono-num leading-tight">
                         {zList[idx] ? (
-                          <span>
-                            {zList[idx].service}{" "}
-                            <span className="text-muted">(z={zList[idx].composite_z.toFixed(1)})</span>
-                          </span>
+                          <>
+                            <div className="text-[11.5px] whitespace-nowrap font-medium">{zList[idx].service}</div>
+                            <div className="text-[10.5px] text-muted">z={zList[idx].composite_z.toFixed(1)}</div>
+                          </>
                         ) : (
                           "—"
                         )}
                       </td>
-                      <td className="font-mono-num">
+                      <td className="font-mono-num leading-tight">
                         {pprList[idx] ? (
-                          <span>
-                            {pprList[idx].service}{" "}
-                            <span className="text-muted">({pprList[idx].score.toFixed(3)})</span>
-                          </span>
+                          <>
+                            <div className="text-[11.5px] whitespace-nowrap font-medium">{pprList[idx].service}</div>
+                            <div className="text-[10.5px] text-muted">{pprList[idx].score.toFixed(3)}</div>
+                          </>
                         ) : (
                           "—"
                         )}
@@ -344,35 +346,35 @@ export default function IncidentWarRoomPage() {
           <div className="panel">
             <div className="panel-header">
               <h2 className="text-[13px] font-semibold text-ink">
-                Öne Çıkan Drain3 Log Şablonları (Temel Çizgi vs Hata Penceresi)
+                Drain3 Log Şablon Farkları (Temel vs Hata)
               </h2>
-              <span className="text-[11px] font-mono-num text-muted">
-                depth=4, sim_th=0.4
+              <span className="text-[11px] font-mono-num text-muted whitespace-nowrap shrink-0">
+                depth=4 · sim_th=0.4
               </span>
             </div>
-            <div className="overflow-x-auto max-h-[210px]">
-              <table className="data-table">
+            <div className="overflow-y-auto max-h-[220px]">
+              <table className="data-table table-fixed w-full">
                 <thead>
                   <tr>
-                    <th>Servis</th>
+                    <th className="w-[126px]">Servis</th>
                     <th>Şablon</th>
-                    <th className="text-right">Temel</th>
-                    <th className="text-right">Hata</th>
-                    <th className="text-right">Artış</th>
+                    <th className="w-[54px] text-right">Temel</th>
+                    <th className="w-[50px] text-right">Hata</th>
+                    <th className="w-[62px] text-right">Artış</th>
                   </tr>
                 </thead>
                 <tbody>
                   {(incident.template_diff || []).slice(0, 6).map((t, i) => (
                     <tr key={`${t.service_name}-${t.cluster_id}-${i}`}>
-                      <td className="font-mono-num text-[11.5px] font-semibold whitespace-nowrap">
+                      <td className="font-mono-num text-[11px] font-semibold truncate" title={t.service_name}>
                         {t.service_name}
                       </td>
-                      <td className="font-mono-num text-[11px] max-w-[340px] truncate" title={t.template}>
+                      <td className="font-mono-num text-[11px] truncate" title={t.template}>
                         {t.template}
                       </td>
                       <td className="font-mono-num text-right text-muted">{t.baseline_count}</td>
                       <td className="font-mono-num text-right font-semibold text-critical">{t.fault_count}</td>
-                      <td className="font-mono-num text-right">
+                      <td className="font-mono-num text-right whitespace-nowrap">
                         {t.is_novel ? (
                           <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-red-600/10 text-critical border border-red-600/30 rounded-sm">
                             YENİ

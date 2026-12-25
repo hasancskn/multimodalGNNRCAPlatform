@@ -58,10 +58,10 @@ export default function IncidentsListPage() {
       {/* Filter Bar */}
       <div className="panel p-3 flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[220px]">
-          <Search className="w-3.5 h-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
-            className="input-field pl-8"
+            className="input-field input-search"
             placeholder="Olay kodu, başlık veya servis adı ara..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -98,44 +98,57 @@ export default function IncidentsListPage() {
         <table className="data-table">
           <thead>
             <tr>
-              <th>Kod</th>
-              <th>Olay Başlığı</th>
-              <th>Kaynak</th>
-              <th>Şiddet</th>
-              <th>Durum</th>
-              <th>GAT Kök Neden</th>
+              <th>Olay Kodu &amp; Başlık</th>
+              <th>Şiddet / Durum</th>
+              <th>Kök Neden (GATv2)</th>
               <th>SRE Onayı</th>
-              <th>Mod</th>
-              <th>Token Tasarrufu</th>
-              <th>Tespit</th>
-              <th></th>
+              <th>Mod / Tasarruf</th>
+              <th>Tespit Zamanı</th>
+              <th className="text-right">İşlem</th>
             </tr>
           </thead>
           <tbody>
             {incidents.map((inc) => (
               <tr key={inc.id}>
-                <td className="font-mono-num font-semibold text-primary">
-                  <Link href={`/incidents/${inc.id}`} className="hover:underline">
-                    {inc.code}
-                  </Link>
+                <td className="max-w-[380px]">
+                  <div className="flex items-center gap-2">
+                    <Link href={`/incidents/${inc.id}`} className="font-mono-num font-semibold text-primary hover:underline whitespace-nowrap">
+                      {inc.code}
+                    </Link>
+                    <span className="font-medium text-ink truncate" title={inc.title}>
+                      {inc.title}
+                    </span>
+                  </div>
+                  <div className="font-mono-num text-[10.5px] text-muted mt-0.5">
+                    Kaynak: {inc.trigger_source} · {inc.fault_category}
+                  </div>
                 </td>
-                <td className="font-medium max-w-[300px] truncate">{inc.title}</td>
-                <td className="font-mono-num text-[11px] text-muted">{inc.trigger_source}</td>
-                <td><SeverityBadge severity={inc.severity} /></td>
-                <td><StatusBadge status={inc.status} /></td>
-                <td className="font-mono-num font-semibold text-critical">{inc.top_suspect_service}</td>
-                <td className="font-mono-num text-[12px]">
+                <td className="whitespace-nowrap">
+                  <div className="flex items-center gap-1.5">
+                    <SeverityBadge severity={inc.severity} />
+                    <StatusBadge status={inc.status} />
+                  </div>
+                </td>
+                <td className="font-mono-num font-semibold text-critical whitespace-nowrap">
+                  {inc.top_suspect_service}
+                </td>
+                <td className="font-mono-num text-[12px] whitespace-nowrap">
                   {inc.confirmed_root_cause ? (
                     <span className="text-healthy font-semibold">{inc.confirmed_root_cause}</span>
                   ) : (
                     <span className="text-muted">Onaylanmadı</span>
                   )}
                 </td>
-                <td className="font-mono-num text-[11.5px]">{inc.feature_mode}</td>
-                <td className="font-mono-num text-healthy">%{inc.token_savings_pct}</td>
-                <td className="font-mono-num text-[11.5px] text-muted">{formatRelativeTime(inc.detected_at)}</td>
-                <td className="text-right">
-                  <Link href={`/incidents/${inc.id}`} className="btn-secondary !py-1 !px-2 text-[11.5px]">
+                <td className="font-mono-num text-[11.5px] whitespace-nowrap">
+                  <span>{inc.feature_mode}</span>
+                  <span className="text-muted"> · </span>
+                  <span className="text-healthy">%{inc.token_savings_pct}</span>
+                </td>
+                <td className="font-mono-num text-[11.5px] text-muted whitespace-nowrap">
+                  {formatRelativeTime(inc.detected_at)}
+                </td>
+                <td className="text-right whitespace-nowrap">
+                  <Link href={`/incidents/${inc.id}`} className="btn-secondary !py-1 !px-2.5 text-[11.5px]">
                     <span>İncele</span>
                     <ArrowUpRight className="w-3 h-3" />
                   </Link>
@@ -144,7 +157,7 @@ export default function IncidentsListPage() {
             ))}
             {!loading && incidents.length === 0 && (
               <tr>
-                <td colSpan={11} className="text-center py-8 text-muted">
+                <td colSpan={7} className="text-center py-8 text-muted">
                   Filtre kriterlerine uyan olay kaydı bulunamadı.
                 </td>
               </tr>

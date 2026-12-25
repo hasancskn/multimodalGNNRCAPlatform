@@ -109,7 +109,7 @@ export default function ModelsPage() {
           barMaxWidth: 22,
         },
         {
-          name: "MRR (%)",
+          name: "MRR (×100)",
           type: "bar",
           data: bench.map((b) => Number((b.mrr * 100).toFixed(1))),
           itemStyle: { color: "#D97706" },
@@ -260,13 +260,18 @@ export default function ModelsPage() {
       {/* Config Form Grid */}
       <form onSubmit={handleSave} className="grid grid-cols-1 xl:grid-cols-12 gap-4">
         <div className="xl:col-span-6 panel p-4 space-y-3">
-          <div className="flex items-center justify-between border-b border-line pb-2">
-            <div className="flex items-center gap-2">
-              <Cpu className="w-4 h-4 text-primary" />
-              <h2 className="text-[13px] font-semibold text-ink">Aşama 0 &amp; 1 — CUSUM + Edge-Featured GATv2 Ayarları</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Cpu className="w-4 h-4 text-primary shrink-0" />
+              <h2 className="text-[13px] font-semibold text-ink whitespace-nowrap">
+                Aşama 0 &amp; 1 — CUSUM + GATv2 Ayarları
+              </h2>
             </div>
-            <span className="font-mono-num text-[11px] text-muted">
-              Aktif: {cfg.active_checkpoint_name || (cfg.trained_checkpoint_active ? "EĞİTİLMİŞ" : "cold_start")}
+            <span
+              className="font-mono-num text-[10.5px] px-2 py-0.5 bg-subtle border border-line rounded-sm text-muted whitespace-nowrap shrink-0 max-w-[230px] truncate"
+              title={cfg.active_checkpoint_name || "cold_start"}
+            >
+              {cfg.active_checkpoint_name || (cfg.trained_checkpoint_active ? "EĞİTİLMİŞ" : "cold_start")}
             </span>
           </div>
 
@@ -274,14 +279,14 @@ export default function ModelsPage() {
             <div>
               <label className="text-[11px] font-semibold text-muted block mb-1">Öznitelik Düzeni</label>
               <select
-                className="input-field font-mono-num"
+                className="input-field font-mono-num h-[34px]"
                 value={cfg.active_feature_mode}
                 onChange={(e) => setCfg({ ...cfg, active_feature_mode: e.target.value })}
               >
-                <option value="T">T (Yalnızca Telemetri)</option>
-                <option value="T+LC">T+LC (Log Sayımı)</option>
-                <option value="T+LT">T+LT (TF-IDF + TruncatedSVD — Varsayılan)</option>
-                <option value="T+LE">T+LE (MiniLM Embedding / N-Gram SVD)</option>
+                <option value="T">T — Yalnızca Telemetri</option>
+                <option value="T+LC">T+LC — Log Sayımı</option>
+                <option value="T+LT">T+LT — Drain3 TF-IDF+SVD</option>
+                <option value="T+LE">T+LE — Embedding / SVD</option>
               </select>
             </div>
             <div>
@@ -474,36 +479,40 @@ export default function ModelsPage() {
         </div>
       </div>
 
-      {/* Checkpoint Versioning & Training History Split */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-        <div className="xl:col-span-5 panel overflow-x-auto">
+      {/* Checkpoint Versioning & Training History — Full-Width Stacked for Zero Clipping */}
+      <div className="space-y-4">
+        <div className="panel overflow-x-auto">
           <div className="panel-header">
             <div className="flex items-center gap-2">
               <History className="w-4 h-4 text-primary" />
               <span className="text-[13px] font-semibold">Model Checkpoint Sürümleri (Rollback)</span>
             </div>
+            <span className="font-mono-num text-[11px] text-muted">
+              Toplam {checkpoints.length} sürüm
+            </span>
           </div>
           <table className="data-table">
             <thead>
               <tr>
-                <th>Checkpoint</th>
-                <th>Mod</th>
+                <th>Checkpoint Dosyası</th>
+                <th>Mimari</th>
+                <th>Öznitelik Modu</th>
+                <th className="text-right">Örnek</th>
                 <th className="text-right">LOOCV Top-1</th>
-                <th className="text-right">İşlem</th>
+                <th className="text-right">Durum / İşlem</th>
               </tr>
             </thead>
             <tbody>
               {checkpoints.map((ck) => (
                 <tr key={ck.filename}>
-                  <td>
-                    <div className="font-mono-num text-[11.5px] font-semibold">{ck.filename}</div>
-                    <div className="text-[10.5px] text-muted">{ck.architecture} · {ck.samples_used} olay</div>
-                  </td>
-                  <td className="font-mono-num text-[11px]">{ck.feature_mode}</td>
+                  <td className="font-mono-num text-[11.5px] font-semibold whitespace-nowrap">{ck.filename}</td>
+                  <td className="text-[12px] text-muted whitespace-nowrap">{ck.architecture}</td>
+                  <td className="font-mono-num text-[11.5px] whitespace-nowrap">{ck.feature_mode}</td>
+                  <td className="font-mono-num text-right">{ck.samples_used}</td>
                   <td className="font-mono-num text-right font-semibold text-primary">%{(ck.cv_top1 * 100).toFixed(1)}</td>
-                  <td className="text-right">
+                  <td className="text-right whitespace-nowrap">
                     {ck.is_active ? (
-                      <span className="px-1.5 py-0.5 text-[10px] font-mono-num font-semibold bg-green-700/10 text-healthy border border-green-700/30 rounded-sm">
+                      <span className="px-2 py-0.5 text-[10.5px] font-mono-num font-semibold bg-green-700/10 text-healthy border border-green-700/30 rounded-sm">
                         AKTİF
                       </span>
                     ) : (
@@ -521,7 +530,7 @@ export default function ModelsPage() {
               ))}
               {checkpoints.length === 0 && (
                 <tr>
-                  <td colSpan={4} className="text-center py-6 text-muted text-[12px]">
+                  <td colSpan={6} className="text-center py-6 text-muted text-[12px]">
                     Henüz sürüm checkpoint'i yok; ilk eğitimde otomatik oluşturulur.
                   </td>
                 </tr>
@@ -530,7 +539,7 @@ export default function ModelsPage() {
           </table>
         </div>
 
-        <div className="xl:col-span-7 panel overflow-x-auto">
+        <div className="panel overflow-x-auto">
           <div className="panel-header">
             <span className="text-[13px] font-semibold">Human-in-the-Loop GATv2 + GCN Eğitim Geçmişi</span>
           </div>
@@ -543,6 +552,7 @@ export default function ModelsPage() {
                 <th className="text-right">Örnek</th>
                 <th className="text-right">Kayıp</th>
                 <th className="text-right">Top-1</th>
+                <th className="text-right">Top-3</th>
                 <th className="text-right">MRR</th>
                 <th>Notlar</th>
               </tr>
@@ -550,14 +560,15 @@ export default function ModelsPage() {
             <tbody>
               {runs.map((r) => (
                 <tr key={r.id}>
-                  <td className="font-mono-num font-semibold">#{r.id}</td>
+                  <td className="font-mono-num font-semibold whitespace-nowrap">#{r.id}</td>
                   <td className="font-mono-num text-[11px] text-muted whitespace-nowrap">{formatRelativeTime(r.started_at)}</td>
-                  <td className="font-mono-num">{r.feature_mode}</td>
+                  <td className="font-mono-num whitespace-nowrap">{r.feature_mode}</td>
                   <td className="font-mono-num text-right">{r.samples_used}</td>
                   <td className="font-mono-num text-right">{r.final_loss.toFixed(4)}</td>
                   <td className="font-mono-num text-right font-semibold text-primary">%{(r.top1_accuracy * 100).toFixed(1)}</td>
+                  <td className="font-mono-num text-right text-healthy">%{(r.top3_accuracy * 100).toFixed(1)}</td>
                   <td className="font-mono-num text-right">{r.mrr.toFixed(3)}</td>
-                  <td className="text-[11px] text-muted max-w-[240px] truncate" title={r.notes}>{r.notes}</td>
+                  <td className="text-[11.5px] text-muted">{r.notes}</td>
                 </tr>
               ))}
             </tbody>

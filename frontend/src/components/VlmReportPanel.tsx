@@ -29,6 +29,19 @@ export function VlmReportPanel({
     "grafana+manual": "Grafana + Manuel Ekran Görüntüsü",
   };
 
+  const renderInlineCode = (text: string) => {
+    const parts = text.split(/(`[^`]+`)/g);
+    return parts.map((part, idx) =>
+      part.startsWith("`") && part.endsWith("`") && part.length > 2 ? (
+        <code key={idx} className="inline-code-pill">
+          {part.slice(1, -1)}
+        </code>
+      ) : (
+        <React.Fragment key={idx}>{part}</React.Fragment>
+      )
+    );
+  };
+
   return (
     <div className="panel">
       <div className="panel-header">
@@ -88,7 +101,7 @@ export function VlmReportPanel({
                   <img
                     src={imgUrl}
                     alt={`RCA Pano Görseli ${idx + 1}`}
-                    className="w-full h-auto block cursor-zoom-in"
+                    className="w-full h-auto block cursor-zoom-in dark:brightness-[0.92] dark:contrast-[1.04]"
                     onClick={() => setLightboxUrl(imgUrl)}
                   />
                   <button
@@ -125,7 +138,7 @@ export function VlmReportPanel({
                 </span>
               </div>
             </div>
-            <p className="text-[12.5px] text-ink leading-relaxed m-0">{vlmReport.summary}</p>
+            <p className="text-[12.5px] text-ink leading-relaxed m-0">{renderInlineCode(vlmReport.summary || "")}</p>
           </div>
 
           {/* Propagation Chain */}
@@ -172,7 +185,7 @@ export function VlmReportPanel({
               </div>
               <ul className="space-y-1.5 text-[11.5px] font-mono-num text-ink list-none p-0 m-0">
                 {(vlmReport.log_evidence || []).map((le, idx) => (
-                  <li key={idx} className="border-l-2 border-primary pl-2 break-all">
+                  <li key={idx} className="border-l-2 border-primary pl-2 break-words">
                     {le}
                   </li>
                 ))}
@@ -188,8 +201,8 @@ export function VlmReportPanel({
             </div>
             <ol className="space-y-1.5 text-[12.5px] text-ink list-none p-0 m-0">
               {(vlmReport.remediation_steps || []).map((step, idx) => (
-                <li key={idx} className="p-2 bg-subtle/60 border border-line rounded-sm font-normal">
-                  {step}
+                <li key={idx} className="p-2 bg-subtle/60 border border-line rounded-sm font-normal leading-relaxed break-words">
+                  {renderInlineCode(step)}
                 </li>
               ))}
             </ol>

@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Shield, UserPlus } from "lucide-react";
+import Link from "next/link";
+import { ChevronDown, ChevronRight, Lock, Shield, UserPlus } from "lucide-react";
 import { apiFetch, formatRelativeTime, getStoredUser } from "@/lib/api";
 
 interface UserRow {
@@ -29,6 +30,7 @@ export default function SettingsPage() {
   const [audits, setAudits] = useState<AuditRow[]>([]);
   const [usersError, setUsersError] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<{ email: string; role: string } | null>(null);
+  const [expandedAuditId, setExpandedAuditId] = useState<number | null>(null);
 
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
@@ -37,19 +39,25 @@ export default function SettingsPage() {
   const [msg, setMsg] = useState<string | null>(null);
 
   const load = async () => {
-    setCurrentUser(getStoredUser());
+    const stored = getStoredUser();
+    setCurrentUser(stored);
     try {
       const a = await apiFetch<AuditRow[]>("/auth/audit-logs?limit=80");
       setAudits(a);
     } catch {
       // ignore
     }
+    if (!stored || stored.role !== "Admin") {
+      setUsers([]);
+      setUsersError("Kullanıcı listesi ve hesap yönetimi yalnızca Admin rolündeki oturumlara açıktır.");
+      return;
+    }
     try {
       const u = await apiFetch<UserRow[]>("/auth/users");
       setUsers(u);
       setUsersError(null);
     } catch (e: unknown) {
-      setUsersError(e instanceof Error ? e.message : "Kullanıcı listesi için Admin oturumu gereklidir.");
+      setUsersError(e instanceof Error ? e.message : "Kullanıcı listesi yüklenemedi.");
     }
   };
 
@@ -77,21 +85,24 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-[18px] font-bold tracking-tight text-ink">Ayarlar, RBAC ve Denetim Kayıtları</h1>
           <p className="text-[12px] text-muted m-0">
             Rol tabanlı erişim denetimi (Admin / SRE / Viewer) ve değiştirilemez işlem denetim günlüğü
           </p>
         </div>
-        <div className="font-mono-num text-[11.5px] text-muted">
-          Aktif Oturum: {currentUser ? `${currentUser.email} (${currentUser.role})` : "Anonim (Salt Okunur)"}
+        <div className="font-mono-num text-[11.5px] px-2.5 py-1 bg-surface border border-line rounded-sm text-muted">
+          Aktif Oturum:{" "}
+          <span className="text-ink font-semibold">
+            {currentUser ? `${currentUser.email} (${currentUser.role})` : "Anonim (Salt Okunur)"}
+          </span>
         </div>
       </div>
 
       {msg && <div className="panel p-2.5 text-[12px] bg-blue-600/10 border-blue-600/30 text-primary">{msg}</div>}
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         <div className="xl:col-span-8 panel overflow-x-auto">
           <div className="panel-header">
             <div className="flex items-center gap-2">
@@ -100,8 +111,14 @@ export default function SettingsPage() {
             </div>
           </div>
           {usersError ? (
-            <div className="p-4 text-[12.5px] text-muted">
-              {usersError} — Kullanıcı yönetimi için <strong>Admin</strong> hesabıyla <code>/login</code> üzerinden oturum açın.
+            <div className="p-5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-[12.5px] text-muted">
+                <Lock className="w-4 h-4 text-warning shrink-0" />
+                <span>{usersError}</span>
+              </div>
+              <Link href="/login" className="btn-primary !py-1.5 text-[12px]">
+                Admin Girişi Yap
+              </Link>
             </div>
           ) : (
             <table className="data-table">
@@ -117,11 +134,11 @@ export default function SettingsPage() {
               <tbody>
                 {users.map((u) => (
                   <tr key={u.id}>
-                    <td className="font-medium">{u.full_name}</td>
-                    <td className="font-mono-num text-[12px]">{u.email}</td>
-                    <td className="font-mono-num font-semibold text-primary">{u.role}</td>
-                    <td className="font-mono-num text-healthy">{u.is_active ? "AKTİF" : "PASİF"}</td>
-                    <td className="font-mono-num text-[11px] text-muted">{formatRelativeTime(u.created_at)}</td>
+                    <td className="font-medium whitespace-nowrap">{u.full_name}</td>
+                    <td className="font-mono-num text-[12px] whitespace-nowrap">{u.email}</td>
+                    <td className="font-mono-num font-semibold text-primary whitespace-nowrap">{u.role}</td>
+                    <td className="font-mono-num text-healthy whitespace-nowrap">{u.is_active ? "AKTİF" : "PASİF"}</td>
+                    <td className="font-mono-num text-[11px] text-muted whitespace-nowrap">{formatRelativeTime(u.created_at)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -129,7 +146,7 @@ export default function SettingsPage() {
           )}
         </div>
 
-        <form onSubmit={handleCreateUser} className="xl:col-span-4 panel p-4 space-y-3 h-fit">
+        <form onSubmit={handleCreateUser} className="xl:col-span-4 panel p-4 space-y-3">
           <div className="text-[13px] font-semibold text-ink">Yeni Kullanıcı Ekle (Admin)</div>
           <input
             type="text"
@@ -160,17 +177,22 @@ export default function SettingsPage() {
             <option value="SRE">SRE</option>
             <option value="Viewer">Viewer</option>
           </select>
-          <button type="submit" className="btn-primary w-full justify-center">
+          <button
+            type="submit"
+            disabled={currentUser?.role !== "Admin"}
+            className="btn-primary w-full justify-center"
+          >
             <UserPlus className="w-3.5 h-3.5" />
             <span>Kullanıcı Oluştur</span>
           </button>
         </form>
       </div>
 
-      {/* Audit Log Table */}
+      {/* Audit Log Table with Expandable JSON Details */}
       <div className="panel overflow-x-auto">
         <div className="panel-header">
           <span className="text-[13px] font-semibold">Denetim Kayıtları (Audit Log)</span>
+          <span className="font-mono-num text-[11px] text-muted">Son {audits.length} kayıt</span>
         </div>
         <table className="data-table">
           <thead>
@@ -184,22 +206,49 @@ export default function SettingsPage() {
             </tr>
           </thead>
           <tbody>
-            {audits.map((a) => (
-              <tr key={a.id}>
-                <td className="font-mono-num text-[11px] text-muted whitespace-nowrap">
-                  {formatRelativeTime(a.created_at)}
-                </td>
-                <td className="font-mono-num text-[11.5px]">{a.actor_email}</td>
-                <td className="font-mono-num text-[11px] text-muted">{a.actor_role}</td>
-                <td className="font-mono-num text-[11.5px] font-semibold text-primary">{a.action}</td>
-                <td className="font-mono-num text-[11.5px]">
-                  {a.resource_type}#{a.resource_id}
-                </td>
-                <td className="font-mono-num text-[11px] text-muted max-w-[360px] truncate">
-                  {JSON.stringify(a.details)}
-                </td>
-              </tr>
-            ))}
+            {audits.map((a) => {
+              const isExpanded = expandedAuditId === a.id;
+              const rawJson = JSON.stringify(a.details || {});
+              const hasDetails = rawJson !== "{}";
+              return (
+                <React.Fragment key={a.id}>
+                  <tr>
+                    <td className="font-mono-num text-[11px] text-muted whitespace-nowrap">
+                      {formatRelativeTime(a.created_at)}
+                    </td>
+                    <td className="font-mono-num text-[11.5px] whitespace-nowrap">{a.actor_email}</td>
+                    <td className="font-mono-num text-[11px] text-muted whitespace-nowrap">{a.actor_role}</td>
+                    <td className="font-mono-num text-[11.5px] font-semibold text-primary whitespace-nowrap">{a.action}</td>
+                    <td className="font-mono-num text-[11.5px] whitespace-nowrap">
+                      {a.resource_type}#{a.resource_id}
+                    </td>
+                    <td className="font-mono-num text-[11px] text-muted max-w-[340px]">
+                      {hasDetails ? (
+                        <button
+                          type="button"
+                          onClick={() => setExpandedAuditId(isExpanded ? null : a.id)}
+                          className="inline-flex items-center gap-1 text-left text-muted hover:text-ink max-w-full"
+                        >
+                          {isExpanded ? <ChevronDown className="w-3 h-3 shrink-0" /> : <ChevronRight className="w-3 h-3 shrink-0" />}
+                          <span className="truncate">{rawJson}</span>
+                        </button>
+                      ) : (
+                        <span>—</span>
+                      )}
+                    </td>
+                  </tr>
+                  {isExpanded && (
+                    <tr>
+                      <td colSpan={6} className="bg-canvas !p-3">
+                        <pre className="m-0 font-mono-num text-[11px] text-ink whitespace-pre-wrap">
+                          {JSON.stringify(a.details, null, 2)}
+                        </pre>
+                      </td>
+                    </tr>
+                  )}
+                </React.Fragment>
+              );
+            })}
           </tbody>
         </table>
       </div>

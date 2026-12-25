@@ -159,36 +159,51 @@ export default function OverviewPage() {
           <table className="data-table">
             <thead>
               <tr>
-                <th>Olay Kodu</th>
-                <th>Başlık</th>
-                <th>Şiddet</th>
-                <th>Durum</th>
-                <th>Kök Neden Adayı (GAT)</th>
-                <th>Onaylı Kök Neden</th>
-                <th>Kategori</th>
+                <th>Olay</th>
+                <th>Şiddet / Durum</th>
+                <th>Kök Neden (GATv2)</th>
+                <th>SRE Onayı</th>
                 <th>Güven</th>
                 <th>Tespit Zamanı</th>
-                <th></th>
+                <th className="text-right">İşlem</th>
               </tr>
             </thead>
             <tbody>
               {(data?.recent_incidents || []).map((inc) => (
                 <tr key={inc.id}>
-                  <td className="font-mono-num font-semibold text-primary">
-                    <Link href={`/incidents/${inc.id}`} className="hover:underline">
-                      {inc.code}
-                    </Link>
+                  <td className="max-w-[380px]">
+                    <div className="flex items-center gap-2">
+                      <Link href={`/incidents/${inc.id}`} className="font-mono-num font-semibold text-primary hover:underline whitespace-nowrap">
+                        {inc.code}
+                      </Link>
+                      <span className="font-medium text-ink truncate" title={inc.title}>
+                        {inc.title}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-muted truncate mt-0.5">{inc.fault_category}</div>
                   </td>
-                  <td className="max-w-[320px] truncate font-medium">{inc.title}</td>
-                  <td><SeverityBadge severity={inc.severity} /></td>
-                  <td><StatusBadge status={inc.status} /></td>
-                  <td className="font-mono-num font-semibold text-critical">{inc.top_suspect_service}</td>
-                  <td className="font-mono-num text-muted">{inc.confirmed_root_cause || "Bekliyor"}</td>
-                  <td className="text-[12px] text-muted">{inc.fault_category}</td>
-                  <td className="font-mono-num">%{(inc.confidence * 100).toFixed(1)}</td>
-                  <td className="font-mono-num text-[11.5px] text-muted">{formatRelativeTime(inc.detected_at)}</td>
-                  <td className="text-right">
-                    <Link href={`/incidents/${inc.id}`} className="btn-secondary !py-1 !px-2 text-[11.5px]">
+                  <td className="whitespace-nowrap">
+                    <div className="flex items-center gap-1.5">
+                      <SeverityBadge severity={inc.severity} />
+                      <StatusBadge status={inc.status} />
+                    </div>
+                  </td>
+                  <td className="font-mono-num font-semibold text-critical whitespace-nowrap">
+                    {inc.top_suspect_service}
+                  </td>
+                  <td className="font-mono-num text-[12px] whitespace-nowrap">
+                    {inc.confirmed_root_cause ? (
+                      <span className="text-healthy font-semibold">{inc.confirmed_root_cause}</span>
+                    ) : (
+                      <span className="text-muted">Bekliyor</span>
+                    )}
+                  </td>
+                  <td className="font-mono-num whitespace-nowrap">%{(inc.confidence * 100).toFixed(1)}</td>
+                  <td className="font-mono-num text-[11.5px] text-muted whitespace-nowrap">
+                    {formatRelativeTime(inc.detected_at)}
+                  </td>
+                  <td className="text-right whitespace-nowrap">
+                    <Link href={`/incidents/${inc.id}`} className="btn-secondary !py-1 !px-2.5 text-[11.5px]">
                       <span>Savaş Odası</span>
                       <ArrowUpRight className="w-3 h-3" />
                     </Link>
@@ -197,7 +212,7 @@ export default function OverviewPage() {
               ))}
               {!loading && (data?.recent_incidents?.length ?? 0) === 0 && (
                 <tr>
-                  <td colSpan={10} className="text-center py-6 text-muted">
+                  <td colSpan={7} className="text-center py-6 text-muted">
                     Henüz kayıtlı olay bulunmuyor.
                   </td>
                 </tr>

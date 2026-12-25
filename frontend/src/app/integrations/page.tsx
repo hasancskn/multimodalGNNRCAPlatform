@@ -245,34 +245,44 @@ export default function IntegrationsPage() {
       )}
 
       {tab === "connectors" && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           <div className="xl:col-span-8 panel overflow-x-auto">
             <div className="panel-header">
               <span className="text-[13px] font-semibold">Yapılandırılmış Gözlemlenebilirlik Bağlayıcıları</span>
-              <button type="button" onClick={loadData} className="btn-secondary !py-1 !px-2">
+              <button
+                type="button"
+                onClick={loadData}
+                className="btn-secondary !py-1 !px-2"
+                aria-label="Bağlayıcıları Yenile"
+                title="Yenile"
+              >
                 <RefreshCw className="w-3.5 h-3.5" />
               </button>
             </div>
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Ad / Tip</th>
-                  <th>Hedef URL</th>
-                  <th>Son Test</th>
-                  <th>Son Çekim</th>
+                  <th>Bağlayıcı &amp; Hedef URL</th>
+                  <th>Son Test Durumu</th>
                   <th className="text-right">İşlemler</th>
                 </tr>
               </thead>
               <tbody>
                 {connectors.map((c) => (
                   <tr key={c.id}>
-                    <td>
-                      <div className="font-semibold text-ink">{c.name}</div>
-                      <div className="font-mono-num text-[10.5px] uppercase text-muted">{c.connector_type}</div>
+                    <td className="max-w-[340px]">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-ink truncate">{c.name}</span>
+                        <span className="font-mono-num text-[10px] uppercase px-1.5 py-0.5 bg-subtle border border-line rounded-sm text-muted shrink-0">
+                          {c.connector_type}
+                        </span>
+                      </div>
+                      <div className="font-mono-num text-[11px] text-muted truncate mt-0.5" title={c.base_url}>
+                        {c.base_url}
+                      </div>
                     </td>
-                    <td className="font-mono-num text-[11.5px] max-w-[240px] truncate">{c.base_url}</td>
-                    <td>
-                      <div className="font-mono-num text-[11px]">
+                    <td className="max-w-[230px]">
+                      <div className="flex items-center gap-2 font-mono-num text-[11px]">
                         <span
                           className={
                             c.last_test_status === "ok"
@@ -284,38 +294,46 @@ export default function IntegrationsPage() {
                         >
                           {(c.last_test_status || "untested").toUpperCase()}
                         </span>
+                        {c.last_pulled_at && (
+                          <span className="text-[10.5px] text-muted whitespace-nowrap">
+                            · {formatRelativeTime(c.last_pulled_at)}
+                          </span>
+                        )}
                       </div>
                       {c.last_test_message && (
-                        <div className="text-[10.5px] text-muted max-w-[220px] truncate" title={c.last_test_message}>
+                        <div className="text-[10.5px] text-muted truncate mt-0.5" title={c.last_test_message}>
                           {c.last_test_message}
                         </div>
                       )}
                     </td>
-                    <td className="font-mono-num text-[11px] text-muted">{formatRelativeTime(c.last_pulled_at)}</td>
-                    <td className="text-right whitespace-nowrap space-x-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleTestConnector(c.id)}
-                        className="btn-secondary !py-1 !px-2 text-[11px]"
-                      >
-                        <Play className="w-3 h-3" />
-                        <span>Test Et</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handlePullConnector(c.id)}
-                        className="btn-secondary !py-1 !px-2 text-[11px]"
-                      >
-                        <DownloadCloud className="w-3 h-3" />
-                        <span>Veri Çek</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteConnector(c.id)}
-                        className="btn-secondary !py-1 !px-1.5 text-critical"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
+                    <td className="text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleTestConnector(c.id)}
+                          className="btn-secondary !py-1 !px-2 text-[11px]"
+                        >
+                          <Play className="w-3 h-3" />
+                          <span>Test Et</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handlePullConnector(c.id)}
+                          className="btn-secondary !py-1 !px-2 text-[11px]"
+                        >
+                          <DownloadCloud className="w-3 h-3" />
+                          <span>Veri Çek</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteConnector(c.id)}
+                          className="btn-secondary !py-1 !px-1.5 text-critical"
+                          aria-label={`${c.name} bağlayıcısını sil`}
+                          title="Bağlayıcıyı sil"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -567,7 +585,7 @@ export default function IntegrationsPage() {
       )}
 
       {tab === "keys" && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           <div className="xl:col-span-8 panel overflow-x-auto">
             <div className="panel-header">
               <span className="text-[13px] font-semibold">Ingestion &amp; OTLP API Anahtarları</span>
@@ -575,27 +593,28 @@ export default function IntegrationsPage() {
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Ad</th>
-                  <th>Önek</th>
+                  <th>Ad &amp; Önek</th>
                   <th>Kapsam</th>
                   <th>Durum</th>
                   <th>Son Kullanım</th>
-                  <th></th>
+                  <th className="text-right">İşlem</th>
                 </tr>
               </thead>
               <tbody>
                 {apiKeys.map((k) => (
                   <tr key={k.id}>
-                    <td className="font-medium">{k.name}</td>
-                    <td className="font-mono-num text-[11.5px]">{k.key_prefix}••••••••</td>
+                    <td>
+                      <div className="font-medium text-ink">{k.name}</div>
+                      <div className="font-mono-num text-[11px] text-muted">{k.key_prefix}••••••••</div>
+                    </td>
                     <td className="font-mono-num text-[11px] text-muted">{k.scopes}</td>
-                    <td className="font-mono-num text-[11px]">
+                    <td className="font-mono-num text-[11px] whitespace-nowrap">
                       <span className={k.is_active ? "text-healthy font-semibold" : "text-critical"}>
                         {k.is_active ? "AKTİF" : "İPTAL"}
                       </span>
                     </td>
-                    <td className="font-mono-num text-[11px] text-muted">{formatRelativeTime(k.last_used_at)}</td>
-                    <td className="text-right">
+                    <td className="font-mono-num text-[11px] text-muted whitespace-nowrap">{formatRelativeTime(k.last_used_at)}</td>
+                    <td className="text-right whitespace-nowrap">
                       {k.is_active && (
                         <button
                           type="button"
