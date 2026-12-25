@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import record_audit
 from app.core.database import get_db
+from app.core.redis_bus import get_redis_bus
 from app.core.security import get_optional_user
 from app.ml.pipeline import run_full_rca_pipeline
 from app.models.entities import (
@@ -189,6 +190,15 @@ async def update_incident(
     await record_audit(db, actor_email, actor_role, "INCIDENT_UPDATE", "incident", inc.code, changes)
     await db.commit()
     await db.refresh(inc)
+    await get_redis_bus().publish_event(
+        "incident_updated",
+        {
+            "id": inc.id,
+            "code": inc.code,
+            "status": inc.status,
+            "confirmed_root_cause": inc.confirmed_root_cause,
+        },
+    )
     return _serialize_incident_detail(inc)
 
 
@@ -268,6 +278,15 @@ async def reanalyze_incident(
     inc.vlm_engine_used = result["vlm_engine_used"]
     await db.commit()
     await db.refresh(inc)
+    await get_redis_bus().publish_event(
+        "incident_updated",
+        {
+            "id": inc.id,
+            "code": inc.code,
+            "status": inc.status,
+            "confirmed_root_cause": inc.confirmed_root_cause,
+        },
+    )
     return _serialize_incident_detail(inc)
 
 

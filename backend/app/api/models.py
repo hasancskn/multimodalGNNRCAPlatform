@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import record_audit
 from app.core.database import get_db
+from app.core.redis_bus import get_redis_bus
 from app.core.security import get_optional_user
 from app.ml.anomaly_detector import analyze_service_window
 from app.ml.gnn_engine import get_gnn_engine
@@ -169,6 +170,15 @@ async def trigger_gnn_retraining(
     )
     await db.commit()
     await db.refresh(run)
+    await get_redis_bus().publish_event(
+        "model_trained",
+        {
+            "run_id": run.id,
+            "samples_used": result["samples_used"],
+            "top1_accuracy": result["top1_accuracy"],
+            "final_loss": result["final_loss"],
+        },
+    )
 
     return {
         "run_id": run.id,

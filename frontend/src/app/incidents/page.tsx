@@ -6,6 +6,7 @@ import { ArrowUpRight, RefreshCw, Search } from "lucide-react";
 import { apiFetch, formatRelativeTime } from "@/lib/api";
 import { IncidentSummary } from "@/lib/types";
 import { SeverityBadge, StatusBadge } from "@/components/Badges";
+import { useLiveEvents } from "@/lib/useLiveEvents";
 
 export default function IncidentsListPage() {
   const [incidents, setIncidents] = useState<IncidentSummary[]>([]);
@@ -32,6 +33,12 @@ export default function IncidentsListPage() {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statusFilter, severityFilter]);
+
+  useLiveEvents((eventType) => {
+    if (eventType === "incident_created" || eventType === "incident_updated") {
+      load();
+    }
+  });
 
   return (
     <div className="space-y-4">

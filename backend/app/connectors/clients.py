@@ -58,16 +58,42 @@ async def pull_from_connector(
     try:
         async with httpx.AsyncClient(timeout=15.0, verify=False) as client:
             if connector_type == "prometheus":
-                p95_q = query_config.get("p95_query") or "up"
-                resp = await client.get(f"{base}/api/v1/query", params={"query": p95_q}, headers=headers)
-                resp.raise_for_status()
-                results = resp.json().get("data", {}).get("result", [])
-                for item in results:
-                    metric_labels = item.get("metric", {})
-                    svc = metric_labels.get("service") or metric_labels.get("job") or "prometheus-target"
-                    val = float(item["value"][1]) if item.get("value") else 0.0
-                    pulled["metrics"].append({"service_name": svc, "p95_latency_ms": val})
-                pulled["summary"] = f"Prometheus'tan {len(pulled['metrics'])} servis metriği çekildi."
+                # Execute all configured golden-signal & cgroup v2 PromQL queries and merge per service
+                query_map = [
+                    ("p95_latency_ms", query_config.get("p95_query") or "up"),
+                    ("error_rate_5xx", query_config.get("error_query")),
+                    ("cpu_cores", query_config.get("cpu_query")),
+                    ("anon_memory_mb", query_config.get("anon_mem_query")),
+                    ("db_pool_used", query_config.get("db_pool_query")),
+                    ("request_rate", query_config.get("request_rate_query")),
+                ]
+                merged_by_svc: dict[str, dict[str, Any]] = {}
+                for field_name, promql in query_map:
+                    if not promql:
+                        continue
+                    try:
+                        resp = await client.get(f"{base}/api/v1/query", params={"query": promql}, headers=headers)
+                        resp.raise_for_status()
+                        results = resp.json().get("data", {}).get("result", [])
+                        for item in results:
+                            metric_labels = item.get("metric", {})
+                            svc = (
+                                metric_labels.get("service")
+                                or metric_labels.get("app")
+                                or metric_labels.get("container")
+                                or metric_labels.get("job")
+                                or "prometheus-target"
+                            )
+                            raw_val = item["value"][1] if item.get("value") else None
+                            if raw_val is None or raw_val in {"NaN", "+Inf", "-Inf"}:
+                                continue
+                            val = float(raw_val)
+                            rec = merged_by_svc.setdefault(svc, {"service_name": svc})
+                            rec[field_name] = round(val, 4)
+                    except Exception:
+                        continue
+                pulled["metrics"] = list(merged_by_svc.values())
+                pulled["summary"] = f"Prometheus'tan {len(pulled['metrics'])} servis için çoklu metrik çekildi."
 
             elif connector_type == "loki":
                 logql = query_config.get("logql") or '{job=~".+"}'

@@ -1,14 +1,18 @@
 import re
-from collections import Counter, defaultdict
+from collections import Counter
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 from drain3 import TemplateMiner
+from drain3.file_persistence import FilePersistence
 from drain3.masking import MaskingInstruction
 from drain3.template_miner_config import TemplateMinerConfig
 from sklearn.decomposition import TruncatedSVD
 from sklearn.feature_extraction.text import TfidfVectorizer
+
+from app.core.config import get_settings
 
 
 @dataclass
@@ -20,9 +24,15 @@ class ParsedLogResult:
 
 
 class DrainLogProcessor:
-    """Production Drain3 template miner (depth=4, sim_th=0.4) with domain masking and feature extractors."""
+    """Production Drain3 template miner (depth=4, sim_th=0.4) with domain masking, optional disk persistence, and feature extractors."""
 
-    def __init__(self, depth: int = 4, sim_th: float = 0.4, max_children: int = 100):
+    def __init__(
+        self,
+        depth: int = 4,
+        sim_th: float = 0.4,
+        max_children: int = 100,
+        persistence_path: str | None = None,
+    ):
         config = TemplateMinerConfig()
         config.drain_depth = depth
         config.drain_sim_th = sim_th
@@ -39,7 +49,13 @@ class DrainLogProcessor:
             MaskingInstruction(r"\b\d+(?:\.\d+)?(?:ms|s|us|mb|gb|kb|%)\b", "<QUANT>"),
             MaskingInstruction(r"\b\d+(?:\.\d+)?\b", "<NUM>"),
         ]
-        self.miner = TemplateMiner(config=config)
+        persistence = None
+        if persistence_path:
+            p = Path(persistence_path)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            persistence = FilePersistence(str(p))
+            config.snapshot_interval_minutes = 1
+        self.miner = TemplateMiner(persistence_handler=persistence, config=config)
 
     def parse_line(self, raw_message: str) -> ParsedLogResult:
         cleaned = re.sub(r"\s+", " ", (raw_message or "").strip())
@@ -58,12 +74,24 @@ class DrainLogProcessor:
     def parse_batch(self, messages: list[str]) -> list[ParsedLogResult]:
         return [self.parse_line(msg) for msg in messages]
 
+    def save_state(self) -> None:
+        if self.miner.persistence_handler is not None:
+            try:
+                self.miner.save_state("batch_flush")
+            except Exception:
+                pass
 
-# Global stateful miner for live ingestion per process (can also instantiate fresh per workbench run)
-_live_miner = DrainLogProcessor(depth=4, sim_th=0.4)
+
+# Global persistent miner for live ingestion (preserves Drain3 cluster IDs across restarts)
+_live_miner: DrainLogProcessor | None = None
 
 
 def get_live_drain_processor() -> DrainLogProcessor:
+    global _live_miner
+    if _live_miner is None:
+        settings = get_settings()
+        state_file = str(Path(settings.model_artifacts_dir) / "drain3_state.bin")
+        _live_miner = DrainLogProcessor(depth=4, sim_th=0.4, persistence_path=state_file)
     return _live_miner
 
 

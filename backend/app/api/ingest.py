@@ -8,6 +8,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.redis_bus import get_redis_bus
 from app.core.security import verify_ingest_api_key
 from app.ml.anomaly_detector import analyze_service_window
 from app.ml.drain_parser import get_live_drain_processor
@@ -100,6 +101,8 @@ async def _persist_logs(db: AsyncSession, items: list[dict[str, Any]]) -> int:
                 tmpl.error_count += 1
             tmpl.last_seen = ts
         count += 1
+    if count > 0:
+        drain.save_state()
     return count
 
 
@@ -243,7 +246,93 @@ async def trigger_incident_from_live_data(
     db.add(inc)
     await db.commit()
     await db.refresh(inc)
+    await get_redis_bus().publish_event(
+        "incident_created",
+        {
+            "id": inc.id,
+            "code": inc.code,
+            "title": inc.title,
+            "severity": inc.severity,
+            "top_suspect_service": inc.top_suspect_service,
+            "trigger_source": inc.trigger_source,
+            "detected_at": inc.detected_at.isoformat(),
+        },
+    )
     return inc
+
+
+async def evaluate_stage0_and_maybe_trigger(
+    db: AsyncSession,
+    touched_services: set[str],
+    trigger_source: str = "anomaly_detector",
+) -> tuple[list[str], int | None]:
+    """Shared Stage 0 evaluator backed by Redis sliding window (with DB fallback) and distributed cooldown lock."""
+    now = datetime.now(timezone.utc)
+    cfg = (await db.execute(select(ModelConfiguration).where(ModelConfiguration.key == "default"))).scalar_one_or_none()
+    z_thresh = cfg.z_threshold if cfg else 3.5
+    bus = get_redis_bus()
+
+    anomalous_services: list[str] = []
+    for svc in touched_services:
+        dicts = await bus.get_recent_window(svc, limit=20)
+        if len(dicts) < 6:
+            rows = (
+                await db.execute(
+                    select(MetricSample)
+                    .where(MetricSample.service_name == svc)
+                    .order_by(desc(MetricSample.timestamp))
+                    .limit(20)
+                )
+            ).scalars().all()
+            if len(rows) < 6:
+                continue
+            rows = list(reversed(rows))
+            dicts = [
+                {
+                    "p95_latency_ms": r.p95_latency_ms,
+                    "error_rate_5xx": r.error_rate_5xx,
+                    "cpu_cores": r.cpu_cores,
+                    "anon_memory_mb": r.anon_memory_mb,
+                    "db_pool_used": r.db_pool_used,
+                    "request_rate": r.request_rate,
+                    "metric_missing_ratio": r.metric_missing_ratio,
+                }
+                for r in rows
+            ]
+        summary = analyze_service_window(svc, dicts[:-3], dicts[-3:], z_threshold=z_thresh)
+        node = (await db.execute(select(ServiceNode).where(ServiceNode.name == svc))).scalar_one_or_none()
+        if node:
+            node.last_anomaly_score = summary.composite_z
+            node.metric_missing_ratio = summary.metric_missing_ratio
+            node.health_status = "critical" if summary.composite_z >= z_thresh * 2 else ("degraded" if summary.is_anomalous else "healthy")
+        if summary.is_anomalous:
+            anomalous_services.append(svc)
+    await db.commit()
+
+    triggered_incident_id = None
+    if anomalous_services:
+        lock_ok = await bus.acquire_incident_cooldown(ttl_seconds=90)
+        if lock_ok:
+            recent_inc = (
+                await db.execute(
+                    select(Incident)
+                    .where(
+                        Incident.trigger_source == trigger_source,
+                        Incident.detected_at >= now - timedelta(seconds=90),
+                    )
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if not recent_inc:
+                inc = await trigger_incident_from_live_data(
+                    db,
+                    title=f"Otomatik Anomali Tespiti: {', '.join(anomalous_services[:2])}",
+                    severity="critical",
+                    trigger_source=trigger_source,
+                    hint_service=anomalous_services[0],
+                )
+                triggered_incident_id = inc.id
+    return anomalous_services, triggered_incident_id
 
 
 @router.post("/api/v1/ingest/logs")
@@ -276,16 +365,16 @@ async def ingest_metrics(
     _=Depends(verify_ingest_api_key),
 ):
     now = datetime.now(timezone.utc)
-    cfg = (await db.execute(select(ModelConfiguration).where(ModelConfiguration.key == "default"))).scalar_one_or_none()
-    z_thresh = cfg.z_threshold if cfg else 3.5
+    bus = get_redis_bus()
 
     touched_services: set[str] = set()
     for m in payload.metrics:
         node = await _ensure_service_node(db, m.service_name)
+        ts = m.timestamp or now
         db.add(
             MetricSample(
                 service_name=m.service_name,
-                timestamp=m.timestamp or now,
+                timestamp=ts,
                 p95_latency_ms=m.p95_latency_ms,
                 error_rate_5xx=m.error_rate_5xx,
                 cpu_cores=m.cpu_cores,
@@ -297,69 +386,27 @@ async def ingest_metrics(
                 extra_json=m.extra,
             )
         )
+        await bus.push_metric_sample(
+            m.service_name,
+            {
+                "timestamp": ts.strftime("%H:%M:%S"),
+                "p95_latency_ms": m.p95_latency_ms,
+                "error_rate_5xx": m.error_rate_5xx,
+                "cpu_cores": m.cpu_cores,
+                "anon_memory_mb": m.anon_memory_mb,
+                "db_pool_used": m.db_pool_used,
+                "request_rate": m.request_rate,
+                "metric_missing_ratio": m.metric_missing_ratio,
+            },
+        )
         node.metric_missing_ratio = m.metric_missing_ratio
         touched_services.add(m.service_name)
 
     await db.commit()
 
-    # Stage 0 online sliding-window check on touched services
-    triggered_incident_id = None
-    anomalous_services: list[str] = []
-    for svc in touched_services:
-        rows = (
-            await db.execute(
-                select(MetricSample)
-                .where(MetricSample.service_name == svc)
-                .order_by(desc(MetricSample.timestamp))
-                .limit(20)
-            )
-        ).scalars().all()
-        if len(rows) < 6:
-            continue
-        rows = list(reversed(rows))
-        dicts = [
-            {
-                "p95_latency_ms": r.p95_latency_ms,
-                "error_rate_5xx": r.error_rate_5xx,
-                "cpu_cores": r.cpu_cores,
-                "anon_memory_mb": r.anon_memory_mb,
-                "db_pool_used": r.db_pool_used,
-                "request_rate": r.request_rate,
-                "metric_missing_ratio": r.metric_missing_ratio,
-            }
-            for r in rows
-        ]
-        summary = analyze_service_window(svc, dicts[:-3], dicts[-3:], z_threshold=z_thresh)
-        node = (await db.execute(select(ServiceNode).where(ServiceNode.name == svc))).scalar_one_or_none()
-        if node:
-            node.last_anomaly_score = summary.composite_z
-            node.metric_missing_ratio = summary.metric_missing_ratio
-            node.health_status = "critical" if summary.composite_z >= z_thresh * 2 else ("degraded" if summary.is_anomalous else "healthy")
-        if summary.is_anomalous:
-            anomalous_services.append(svc)
-    await db.commit()
-
-    # Cooldown: only open a new automatic incident if none opened in last 90 seconds
-    if anomalous_services:
-        recent_inc = (
-            await db.execute(
-                select(Incident)
-                .where(
-                    Incident.trigger_source == "anomaly_detector",
-                    Incident.detected_at >= now - timedelta(seconds=90),
-                )
-                .limit(1)
-            )
-        ).scalar_one_or_none()
-        if not recent_inc:
-            inc = await trigger_incident_from_live_data(
-                db,
-                title=f"Otomatik Anomali Tespiti: {', '.join(anomalous_services[:2])}",
-                severity="critical",
-                trigger_source="anomaly_detector",
-                hint_service=anomalous_services[0],
-            )
-            triggered_incident_id = inc.id
+    anomalous_services, triggered_incident_id = await evaluate_stage0_and_maybe_trigger(
+        db, touched_services, trigger_source="anomaly_detector"
+    )
 
     return {
         "status": "accepted",

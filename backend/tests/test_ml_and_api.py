@@ -140,3 +140,19 @@ def test_human_in_the_loop_gat_retraining():
         assert train_res["top1_accuracy"] >= 0.66
         assert gnn.is_trained is True
         assert os.path.exists(gnn.checkpoint_path)
+
+
+def test_drain3_file_persistence_preserves_cluster_ids():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        state_path = os.path.join(tmpdir, "drain3_state.bin")
+        p1 = DrainLogProcessor(depth=4, sim_th=0.4, persistence_path=state_path)
+        res1 = p1.parse_line("HikariPool-1 connection timeout after 30001ms host=10.0.0.1")
+        p1.save_state()
+        assert os.path.exists(state_path)
+
+        # Simulate container restart by creating a new DrainLogProcessor reading the persisted file
+        p2 = DrainLogProcessor(depth=4, sim_th=0.4, persistence_path=state_path)
+        res2 = p2.parse_line("HikariPool-1 connection timeout after 30099ms host=10.0.0.8")
+        assert res2.cluster_id == res1.cluster_id
+        assert "<IP>" in res2.template
+

@@ -33,6 +33,7 @@ function SingleMetricPanel({
   faultStartIdx,
   faultEndIdx,
   isDark,
+  syncGroup,
 }: {
   title: string;
   unit: string;
@@ -42,12 +43,15 @@ function SingleMetricPanel({
   faultStartIdx: number;
   faultEndIdx: number;
   isDark: boolean;
+  syncGroup: string;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!containerRef.current) return;
     const chart = echarts.init(containerRef.current);
+    chart.group = syncGroup;
+    echarts.connect(syncGroup);
 
     const refSeries = metricsSeries[services[0]] || Object.values(metricsSeries)[0] || [];
     const xLabels = refSeries.map((p, idx) => p.timestamp || `W${idx}`);
@@ -130,7 +134,7 @@ function SingleMetricPanel({
       window.removeEventListener("resize", onResize);
       chart.dispose();
     };
-  }, [title, unit, field, services, metricsSeries, faultStartIdx, faultEndIdx, isDark]);
+  }, [title, unit, field, services, metricsSeries, faultStartIdx, faultEndIdx, isDark, syncGroup]);
 
   return (
     <div className="panel p-2.5">
@@ -175,6 +179,8 @@ export function MetricsChartGrid({
       : p
   );
 
+  const syncGroup = `nexus-metrics-sync-${primary}`;
+
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
       {panels.map((p) => (
@@ -188,6 +194,7 @@ export function MetricsChartGrid({
           faultStartIdx={faultStartIdx}
           faultEndIdx={faultEndIdx}
           isDark={isDark}
+          syncGroup={syncGroup}
         />
       ))}
     </div>

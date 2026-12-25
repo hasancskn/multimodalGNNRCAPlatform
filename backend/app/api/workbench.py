@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.redis_bus import get_redis_bus
 from app.ml.drain_parser import DrainLogProcessor
 from app.ml.pipeline import run_full_rca_pipeline
 from app.ml.scenarios import DEFAULT_EDGES, SCENARIO_CATALOG, build_scenario
@@ -342,6 +343,18 @@ async def analyze_workbench(payload: WorkbenchAnalyzeRequest, db: AsyncSession =
         await db.commit()
         await db.refresh(inc)
         saved_incident_id = inc.id
+        await get_redis_bus().publish_event(
+            "incident_created",
+            {
+                "id": inc.id,
+                "code": inc.code,
+                "title": inc.title,
+                "severity": inc.severity,
+                "top_suspect_service": inc.top_suspect_service,
+                "trigger_source": inc.trigger_source,
+                "detected_at": inc.detected_at.isoformat(),
+            },
+        )
 
     return {
         "incident_id": saved_incident_id,

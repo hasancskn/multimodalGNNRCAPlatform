@@ -14,11 +14,14 @@ import {
   Moon,
   Network,
   Plug,
+  Radio,
   Settings,
   Sun,
+  X,
 } from "lucide-react";
 import { useTheme } from "@/lib/theme";
 import { clearStoredAuth, getStoredUser } from "@/lib/api";
+import { useLiveEvents } from "@/lib/useLiveEvents";
 
 const NAV_ITEMS = [
   { href: "/", label: "Komuta Merkezi", icon: Activity },
@@ -36,6 +39,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { theme, toggleTheme } = useTheme();
   const [user, setUser] = useState<{ email: string; full_name: string; role: string } | null>(null);
+  const { connected, latestIncident, dismissLatest } = useLiveEvents();
 
   useEffect(() => {
     setUser(getStoredUser());
@@ -109,7 +113,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-3 text-[12px] text-muted font-mono-num">
             <span>KURUMSAL GÖZLEMLENEBİLİRLİK KNA KONSOLU</span>
             <span className="text-line">|</span>
-            <span>Drain3 + GAT/GCN + Multimodal VLM</span>
+            <span className={`inline-flex items-center gap-1.5 font-semibold ${connected ? "text-healthy" : "text-warning"}`}>
+              <Radio className="w-3.5 h-3.5" />
+              <span>{connected ? "CANLI SSE: BAĞLI" : "SSE: YENİDEN BAĞLANIYOR"}</span>
+            </span>
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -148,6 +155,36 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
           </div>
         </header>
+
+        {latestIncident && (
+          <div className="bg-red-600/10 border-b border-red-600/30 px-5 py-2 flex items-center justify-between gap-3 text-[12px] no-print">
+            <div className="flex items-center gap-2 font-mono-num">
+              <span className="px-1.5 py-0.5 bg-critical text-white font-semibold rounded-sm text-[10.5px]">
+                YENİ OLAY
+              </span>
+              <span className="font-semibold text-ink">{latestIncident.code}</span>
+              <span className="text-muted">—</span>
+              <span className="text-ink font-sans font-medium">{latestIncident.title}</span>
+              {latestIncident.top_suspect_service && (
+                <span className="text-critical font-semibold">
+                  (Odak: {latestIncident.top_suspect_service})
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <Link
+                href={`/incidents/${latestIncident.id}`}
+                onClick={dismissLatest}
+                className="btn-primary !py-1 !px-2 text-[11px]"
+              >
+                Savaş Odasına Git
+              </Link>
+              <button type="button" onClick={dismissLatest} className="btn-secondary !p-1" title="Kapat">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
 
         <main className="flex-1 p-5 max-w-[1680px] w-full mx-auto">{children}</main>
       </div>

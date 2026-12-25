@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.api import auth, connectors, explorer, incidents, ingest, models, workbench
+from app.api import auth, connectors, events, explorer, incidents, ingest, models, workbench
 from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal
 from app.core.seed import seed_initial_data
@@ -56,6 +56,7 @@ app.add_middleware(
 app.mount("/media", StaticFiles(directory=str(media_path)), name="media")
 
 app.include_router(auth.router)
+app.include_router(events.router)
 app.include_router(ingest.router)
 app.include_router(incidents.router)
 app.include_router(workbench.router)

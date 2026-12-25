@@ -7,6 +7,7 @@ import { apiFetch, formatRelativeTime } from "@/lib/api";
 import { OverviewResponse } from "@/lib/types";
 import { TopologyGraph } from "@/components/TopologyGraph";
 import { SeverityBadge, StatusBadge } from "@/components/Badges";
+import { useLiveEvents } from "@/lib/useLiveEvents";
 
 export default function OverviewPage() {
   const [data, setData] = useState<OverviewResponse | null>(null);
@@ -29,6 +30,12 @@ export default function OverviewPage() {
   useEffect(() => {
     loadOverview();
   }, []);
+
+  useLiveEvents((eventType) => {
+    if (eventType === "incident_created" || eventType === "incident_updated" || eventType === "model_trained") {
+      loadOverview();
+    }
+  });
 
   const kpis = data?.kpis;
 

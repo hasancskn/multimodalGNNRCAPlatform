@@ -132,7 +132,18 @@ async def run_connector_pull(connector_id: int, db: AsyncSession = Depends(get_d
         if res["metrics"]:
             for m in res["metrics"]:
                 await _ensure_service_node(db, m["service_name"])
-                db.add(MetricSample(service_name=m["service_name"], timestamp=now, p95_latency_ms=m.get("p95_latency_ms")))
+                db.add(
+                    MetricSample(
+                        service_name=m["service_name"],
+                        timestamp=now,
+                        p95_latency_ms=m.get("p95_latency_ms"),
+                        error_rate_5xx=m.get("error_rate_5xx"),
+                        cpu_cores=m.get("cpu_cores"),
+                        anon_memory_mb=m.get("anon_memory_mb"),
+                        db_pool_used=m.get("db_pool_used"),
+                        request_rate=m.get("request_rate"),
+                    )
+                )
         if res["logs"]:
             await _persist_logs(db, res["logs"])
         if res["edges"]:

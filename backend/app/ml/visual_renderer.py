@@ -152,7 +152,7 @@ class VisualAcquisitionService:
                 # Mark missing segments explicitly for service-down visibility
                 if idx_s == 0 and np.isnan(ys).any():
                     nan_idx = np.where(np.isnan(ys))[0]
-                    ax.axvspan(nan_idx[0] - 0.3, nan_idx[-1] + 0.3, color="#FEE2E2", alpha=0.65, hatch="//", edgecolor="#DC2626")
+                    ax.axvspan(nan_idx[0] - 0.3, nan_idx[-1] + 0.3, facecolor="#FEE2E2", alpha=0.65, hatch="//", edgecolor="#DC2626")
 
             # Fault window highlight band
             if max_len > 0:
