@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Bell, Check, Copy, DownloadCloud, Key, Play, Plus, RefreshCw, Send, Terminal, Trash2 } from "lucide-react";
+import { Bell, Check, Copy, DownloadCloud, Info, Key, Pencil, Play, Plus, RefreshCw, Save, Send, Terminal, Trash2, X } from "lucide-react";
 import { apiFetch, formatRelativeTime } from "@/lib/api";
 import { ConnectorItem } from "@/lib/types";
 
@@ -53,12 +53,14 @@ export default function IntegrationsPage() {
   const [chSecret, setChSecret] = useState("");
   const [chMinSev, setChMinSev] = useState("high");
 
-  // New connector form
+  // Connector create / edit form
+  const [editingConnId, setEditingConnId] = useState<number | null>(null);
   const [connName, setConnName] = useState("");
   const [connType, setConnType] = useState<"prometheus" | "grafana" | "elk" | "loki" | "jaeger">("prometheus");
   const [connUrl, setConnUrl] = useState("http://prometheus:9090");
   const [connAuth, setConnAuth] = useState("none");
   const [connToken, setConnToken] = useState("");
+  const [connEnabled, setConnEnabled] = useState(true);
 
   // New API Key form
   const [keyName, setKeyName] = useState("");
@@ -100,24 +102,61 @@ export default function IntegrationsPage() {
     setTimeout(() => setCopiedId(null), 1800);
   };
 
-  const handleCreateConnector = async (e: React.FormEvent) => {
+  const resetConnectorForm = () => {
+    setEditingConnId(null);
+    setConnName("");
+    setConnType("prometheus");
+    setConnUrl("http://prometheus:9090");
+    setConnAuth("none");
+    setConnToken("");
+    setConnEnabled(true);
+  };
+
+  const handleStartEditConnector = (c: ConnectorItem) => {
+    setEditingConnId(c.id);
+    setConnName(c.name);
+    setConnType(c.connector_type);
+    setConnUrl(c.base_url);
+    setConnAuth(c.auth_type || "none");
+    setConnToken("");
+    setConnEnabled(c.is_enabled);
+  };
+
+  const handleSaveConnector = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!connName.trim() || !connUrl.trim()) return;
-    await apiFetch("/connectors", {
-      method: "POST",
-      body: JSON.stringify({
-        name: connName.trim(),
-        connector_type: connType,
-        base_url: connUrl.trim(),
-        auth_type: connAuth,
-        credentials_json: connToken ? { token: connToken } : {},
-        is_enabled: true,
-      }),
-    });
-    setConnName("");
-    setConnToken("");
-    setActionMsg("Yeni bağlayıcı eklendi.");
-    loadData();
+    try {
+      if (editingConnId !== null) {
+        await apiFetch(`/connectors/${editingConnId}`, {
+          method: "PUT",
+          body: JSON.stringify({
+            name: connName.trim(),
+            base_url: connUrl.trim(),
+            auth_type: connAuth,
+            credentials_json: connToken ? { token: connToken } : undefined,
+            is_enabled: connEnabled,
+          }),
+        });
+        setActionMsg("Bağlayıcı ayarları güncellendi.");
+      } else {
+        await apiFetch("/connectors", {
+          method: "POST",
+          body: JSON.stringify({
+            name: connName.trim(),
+            connector_type: connType,
+            base_url: connUrl.trim(),
+            auth_type: connAuth,
+            credentials_json: connToken ? { token: connToken } : {},
+            is_enabled: connEnabled,
+          }),
+        });
+        setActionMsg("Yeni bağlayıcı eklendi.");
+      }
+      resetConnectorForm();
+      loadData();
+    } catch (err: unknown) {
+      setActionMsg(err instanceof Error ? err.message : "Bağlayıcı kaydedilemedi.");
+    }
   };
 
   const handleTestConnector = async (id: number) => {
@@ -245,7 +284,18 @@ export default function IntegrationsPage() {
       )}
 
       {tab === "connectors" && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <div className="space-y-3">
+          <div className="panel px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px] bg-subtle/60">
+            <div className="flex items-center gap-2 text-ink">
+              <Info className="w-4 h-4 text-primary shrink-0" />
+              <span>
+                <strong>Yerel Prometheus</strong> yerleşik konteyner olarak doğrudan hazırdır. <strong>Grafana, Loki ve Jaeger</strong>&apos;ı da yerel ortamda canlı test etmek için{" "}
+                <code className="inline-code-pill">docker compose --profile observability up -d</code> çalıştırın veya herhangi bir satırı <strong>Düzenle</strong> ile kendi sunucunuza bağlayın.
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           <div className="xl:col-span-8 panel overflow-x-auto">
             <div className="panel-header">
               <span className="text-[13px] font-semibold">Yapılandırılmış Gözlemlenebilirlik Bağlayıcıları</span>
@@ -270,18 +320,27 @@ export default function IntegrationsPage() {
               <tbody>
                 {connectors.map((c) => (
                   <tr key={c.id}>
-                    <td className="max-w-[340px]">
-                      <div className="flex items-center gap-2">
+                    <td className="max-w-[310px]">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="font-semibold text-ink truncate">{c.name}</span>
                         <span className="font-mono-num text-[10px] uppercase px-1.5 py-0.5 bg-subtle border border-line rounded-sm text-muted shrink-0">
                           {c.connector_type}
+                        </span>
+                        <span
+                          className={`font-mono-num text-[9.5px] uppercase px-1.5 py-0.5 rounded-sm border shrink-0 ${
+                            c.is_enabled
+                              ? "bg-green-700/10 text-healthy border-green-700/30 font-semibold"
+                              : "bg-subtle text-muted border-line"
+                          }`}
+                        >
+                          {c.is_enabled ? "AKTİF" : "ŞABLON"}
                         </span>
                       </div>
                       <div className="font-mono-num text-[11px] text-muted truncate mt-0.5" title={c.base_url}>
                         {c.base_url}
                       </div>
                     </td>
-                    <td className="max-w-[230px]">
+                    <td className="max-w-[215px]">
                       <div className="flex items-center gap-2 font-mono-num text-[11px]">
                         <span
                           className={
@@ -307,7 +366,7 @@ export default function IntegrationsPage() {
                       )}
                     </td>
                     <td className="text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
+                      <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
                           onClick={() => handleTestConnector(c.id)}
@@ -326,6 +385,15 @@ export default function IntegrationsPage() {
                         </button>
                         <button
                           type="button"
+                          onClick={() => handleStartEditConnector(c)}
+                          className="btn-secondary !py-1 !px-1.5"
+                          aria-label={`${c.name} bağlayıcısını düzenle`}
+                          title="Düzenle"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleDeleteConnector(c.id)}
                           className="btn-secondary !py-1 !px-1.5 text-critical"
                           aria-label={`${c.name} bağlayıcısını sil`}
@@ -341,8 +409,18 @@ export default function IntegrationsPage() {
             </table>
           </div>
 
-          <form onSubmit={handleCreateConnector} className="xl:col-span-4 panel p-4 space-y-3 h-fit">
-            <div className="text-[13px] font-semibold text-ink">Yeni Bağlayıcı Ekle</div>
+          <form onSubmit={handleSaveConnector} className="xl:col-span-4 panel p-4 space-y-3 h-fit">
+            <div className="flex items-center justify-between">
+              <div className="text-[13px] font-semibold text-ink">
+                {editingConnId !== null ? "Bağlayıcıyı Düzenle" : "Yeni Bağlayıcı Ekle"}
+              </div>
+              {editingConnId !== null && (
+                <button type="button" onClick={resetConnectorForm} className="btn-secondary !py-0.5 !px-2 text-[11px]">
+                  <X className="w-3 h-3" />
+                  <span>İptal</span>
+                </button>
+              )}
+            </div>
             <div>
               <label className="text-[11px] font-semibold text-muted block mb-1">Bağlayıcı Adı</label>
               <input
@@ -359,6 +437,7 @@ export default function IntegrationsPage() {
               <select
                 className="input-field"
                 value={connType}
+                disabled={editingConnId !== null}
                 onChange={(e) => setConnType(e.target.value as ConnectorItem["connector_type"])}
               >
                 <option value="prometheus">Prometheus (PromQL)</option>
@@ -389,20 +468,32 @@ export default function IntegrationsPage() {
             </div>
             {connAuth !== "none" && (
               <div>
-                <label className="text-[11px] font-semibold text-muted block mb-1">Token / Anahtar</label>
+                <label className="text-[11px] font-semibold text-muted block mb-1">
+                  Token / Anahtar {editingConnId !== null ? "(değiştirmek için girin)" : ""}
+                </label>
                 <input
                   type="password"
                   className="input-field font-mono-num"
+                  placeholder="••••••••"
                   value={connToken}
                   onChange={(e) => setConnToken(e.target.value)}
                 />
               </div>
             )}
+            <label className="inline-flex items-center gap-2 text-[12px] text-ink cursor-pointer">
+              <input
+                type="checkbox"
+                checked={connEnabled}
+                onChange={(e) => setConnEnabled(e.target.checked)}
+              />
+              <span>Arkaplan otomatik veri çekimi etkin (AKTİF)</span>
+            </label>
             <button type="submit" className="btn-primary w-full justify-center">
-              <Plus className="w-3.5 h-3.5" />
-              <span>Bağlayıcıyı Kaydet</span>
+              {editingConnId !== null ? <Save className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+              <span>{editingConnId !== null ? "Değişiklikleri Kaydet" : "Bağlayıcıyı Kaydet"}</span>
             </button>
           </form>
+        </div>
         </div>
       )}
 

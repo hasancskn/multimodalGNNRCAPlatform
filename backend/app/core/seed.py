@@ -139,49 +139,61 @@ async def seed_initial_data(db: AsyncSession) -> None:
             )
         await db.commit()
 
-    # 5. Seed Default Connectors
+    # 5. Seed Default Connectors (Built-in live Prometheus + --profile observability targets + ELK template)
     conn_count = (await db.execute(select(func.count(ConnectorConfig.id)))).scalar_one()
     if conn_count == 0:
         db.add_all(
             [
                 ConnectorConfig(
-                    name="Üretim Prometheus",
+                    name="Yerel Prometheus (Yerleşik)",
                     connector_type="prometheus",
-                    base_url="http://prometheus.monitoring.svc:9090",
+                    base_url="http://prometheus:9090",
                     auth_type="none",
                     query_config_json={
-                        "p95_query": 'histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[1m])) by (le, service)) * 1000',
-                        "error_query": 'sum(rate(http_requests_total{status=~"5.."}[1m])) by (service) / sum(rate(http_requests_total[1m])) by (service) * 100',
-                        "anon_mem_query": 'container_memory_working_set_bytes / 1048576',
+                        "p95_query": "up",
+                        "cpu_query": "process_cpu_seconds_total",
+                        "anon_mem_query": "process_resident_memory_bytes / 1048576",
                     },
-                    is_enabled=False,
+                    is_enabled=True,
                     poll_interval_seconds=60,
                     last_test_status="untested",
-                    last_test_message="Kendi ortam adresinizi girip 'Bağlantıyı Test Et' düğmesini kullanın.",
+                    last_test_message="Yerleşik Prometheus konteyneri varsayılan olarak aktiftir — Test Et veya Veri Çek ile hemen deneyin.",
                 ),
                 ConnectorConfig(
-                    name="Kurumsal Grafana Renderer",
+                    name="Yerel Grafana (--profile observability)",
                     connector_type="grafana",
-                    base_url="http://grafana.monitoring.svc:3000",
-                    auth_type="bearer",
+                    base_url="http://grafana:3000",
+                    auth_type="none",
                     query_config_json={"dashboard_uid": "service-golden-signals", "panel_id": None},
                     is_enabled=False,
                     poll_interval_seconds=120,
                     last_test_status="untested",
-                    last_test_message="Service Account Token girildiğinde otomatik PNG pano yakalama etkinleşir.",
+                    last_test_message="'docker compose --profile observability up -d' ile başlatın veya kurumsal Grafana URL'nizi girin.",
                 ),
                 ConnectorConfig(
-                    name="Merkezi Loki Log Kümesi",
+                    name="Yerel Loki (--profile observability)",
                     connector_type="loki",
-                    base_url="http://loki-gateway.logging.svc:3100",
+                    base_url="http://loki:3100",
                     auth_type="none",
-                    query_config_json={"logql": '{namespace="production"} |= "ERROR"'},
+                    query_config_json={"logql": '{job=~".+"}'},
                     is_enabled=False,
                     poll_interval_seconds=60,
                     last_test_status="untested",
+                    last_test_message="'docker compose --profile observability up -d' ile başlatın veya harici Loki URL'si girin.",
                 ),
                 ConnectorConfig(
-                    name="ELK / OpenSearch İndeksleri",
+                    name="Yerel Jaeger (--profile observability)",
+                    connector_type="jaeger",
+                    base_url="http://jaeger:16686",
+                    auth_type="none",
+                    query_config_json={"lookback_minutes": 15},
+                    is_enabled=False,
+                    poll_interval_seconds=120,
+                    last_test_status="untested",
+                    last_test_message="'docker compose --profile observability up -d' ile başlatın veya harici Jaeger URL'si girin.",
+                ),
+                ConnectorConfig(
+                    name="ELK / OpenSearch (Harici Şablon)",
                     connector_type="elk",
                     base_url="http://elasticsearch.logging.svc:9200",
                     auth_type="basic",
@@ -189,20 +201,65 @@ async def seed_initial_data(db: AsyncSession) -> None:
                     is_enabled=False,
                     poll_interval_seconds=60,
                     last_test_status="untested",
-                ),
-                ConnectorConfig(
-                    name="Jaeger / Tempo Dağıtık İzleme",
-                    connector_type="jaeger",
-                    base_url="http://jaeger-query.tracing.svc:16686",
-                    auth_type="none",
-                    query_config_json={"lookback_minutes": 15},
-                    is_enabled=False,
-                    poll_interval_seconds=120,
-                    last_test_status="untested",
+                    last_test_message="Kurumsal Elasticsearch/OpenSearch adresinizi Düzenle üzerinden girerek etkinleştirin.",
                 ),
             ]
         )
         await db.commit()
+    else:
+        # Upgrade untouched v1.0 placeholder connector URLs on existing volumes so built-in Prometheus works immediately
+        legacy_upgrades = {
+            "http://prometheus.monitoring.svc:9090": (
+                "Yerel Prometheus (Yerleşik)",
+                "http://prometheus:9090",
+                True,
+                {"p95_query": "up", "cpu_query": "process_cpu_seconds_total", "anon_mem_query": "process_resident_memory_bytes / 1048576"},
+                "Yerleşik Prometheus konteyneri varsayılan olarak aktiftir — Test Et veya Veri Çek ile hemen deneyin.",
+            ),
+            "http://grafana.monitoring.svc:3000": (
+                "Yerel Grafana (--profile observability)",
+                "http://grafana:3000",
+                False,
+                None,
+                "'docker compose --profile observability up -d' ile başlatın veya kurumsal Grafana URL'nizi girin.",
+            ),
+            "http://loki-gateway.logging.svc:3100": (
+                "Yerel Loki (--profile observability)",
+                "http://loki:3100",
+                False,
+                None,
+                "'docker compose --profile observability up -d' ile başlatın veya harici Loki URL'si girin.",
+            ),
+            "http://jaeger-query.tracing.svc:16686": (
+                "Yerel Jaeger (--profile observability)",
+                "http://jaeger:16686",
+                False,
+                None,
+                "'docker compose --profile observability up -d' ile başlatın veya harici Jaeger URL'si girin.",
+            ),
+        }
+        existing_conns = (await db.execute(select(ConnectorConfig))).scalars().all()
+        changed = False
+        for conn in existing_conns:
+            if conn.base_url in legacy_upgrades:
+                new_name, new_url, new_enabled, new_q, new_msg = legacy_upgrades[conn.base_url]
+                conn.name = new_name
+                conn.base_url = new_url
+                conn.is_enabled = new_enabled
+                if conn.connector_type == "grafana":
+                    conn.auth_type = "none"
+                if new_q is not None:
+                    conn.query_config_json = new_q
+                conn.last_test_status = "untested"
+                conn.last_test_message = new_msg
+                changed = True
+            elif conn.base_url == "http://elasticsearch.logging.svc:9200" and conn.name == "ELK / OpenSearch İndeksleri":
+                conn.name = "ELK / OpenSearch (Harici Şablon)"
+                conn.last_test_status = "untested"
+                conn.last_test_message = "Kurumsal Elasticsearch/OpenSearch adresinizi Düzenle üzerinden girerek etkinleştirin."
+                changed = True
+        if changed:
+            await db.commit()
 
     # 6. Seed 3 Real Full-Pipeline Incidents + Logs & Templates + Metrics
     inc_count = (await db.execute(select(func.count(Incident.id)))).scalar_one()

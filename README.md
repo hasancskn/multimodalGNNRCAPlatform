@@ -1,6 +1,6 @@
 # Nexus RCA Platform — Multimodal Automated Root Cause Analysis (GNN + VLM RCA)
 
-[![Version](https://img.shields.io/badge/version-v1.3.1-1D4ED8?style=flat-square)](https://github.com/hasancskn/multimodalGNNRCAPlatform/releases)
+[![Version](https://img.shields.io/badge/version-v1.4.0-1D4ED8?style=flat-square)](https://github.com/hasancskn/multimodalGNNRCAPlatform/releases)
 [![License](https://img.shields.io/badge/license-Apache%202.0-15803D?style=flat-square)](./LICENSE)
 [![Backend](https://img.shields.io/badge/backend-FastAPI%20%7C%20PyTorch%20GATv2%20%7C%20Drain3-0F172A?style=flat-square)](#architecture)
 [![Frontend](https://img.shields.io/badge/frontend-Next.js%2015%20%7C%20React%20Flow%20%7C%20ECharts-0F172A?style=flat-square)](#web-console-modules)
@@ -111,7 +111,8 @@ Platform modüler profillerle genişletilebilir:
 
 | Profil | Komut | Amaç |
 |---|---|---|
-| **Varsayılan** | `docker compose up -d --build` | PostgreSQL 16, Redis 7, FastAPI ML Engine, Next.js 15, Nginx |
+| **Varsayılan** | `docker compose up -d --build` | PostgreSQL 16, Redis 7, FastAPI ML Engine, Next.js 15, Nginx + **Yerleşik Prometheus** |
+| **Gözlemlenebilirlik Yığını** | `docker compose --profile observability up -d` | Gerçek yerel **Grafana** (`:3001`), **Loki** (`:3100`) ve **Jaeger** (`:16686`) — tüm bağlayıcılar canlı `OK` verir |
 | **Demo Hata Simülatörü** | `docker compose --profile demo-sandbox up -d --build` | 15sn aralıklarla canlı telemetri akışı ve periyodik arıza enjeksiyonu |
 | **Yerel VLM (Ollama)** | `docker compose --profile gpu-vlm up -d` | Yerel OpenAI-uyumlu VLM (`docker exec -it nexus-rca-ollama ollama pull qwen2-vl:7b`) |
 | **Linux Host Agent** | `docker compose --profile agent up -d --build` | Sunucu `/proc`, cgroup v2 `anon` bellek ve log dosyalarını anlık gönderir |

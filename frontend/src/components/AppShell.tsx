@@ -86,7 +86,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
               <div className="leading-tight">
                 <div className="text-[13px] font-bold tracking-tight">NEXUS RCA</div>
-                <div className="text-[10px] font-mono-num text-muted">GATv2 + VLM v1.3</div>
+                <div className="text-[10px] font-mono-num text-muted">GATv2 + VLM v1.4</div>
               </div>
             </Link>
             <button
@@ -133,7 +133,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <div className="flex items-center justify-between font-mono-num">
             <span>SÜRÜM</span>
-            <span>v1.3.0</span>
+            <span>v1.4.0</span>
           </div>
         </div>
       </aside>
